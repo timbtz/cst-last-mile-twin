@@ -174,6 +174,7 @@ SRF confirms the new heavy class from 1 Jul 2025: https://www.srf.ch/radio-srf-1
 - **Sensitivity:** a 10–12 min average stop (Vienna, UK).
 
 **Not found:** a published per-pallet kerbside unloading time for city delivery; published EUP counts for the eSprinter and Master panel vans (the counts above are *derived* from interior dimensions).
+
 ---
 
 # Part B – Routing and modelling tooling
@@ -268,7 +269,7 @@ print(sol.is_feasible(), res.cost() / 100_000, "CHF")
 for r in sol.routes():
     vt = data.vehicle_type(r.vehicle_type())
     print(vt.name, r.num_trips(), r.distance()/1000, "km", r.duration()/3600, "h", r.delivery(),
-          [(a.type.name, a.idx, a.trip) for a in r])            # activities incl. reload depot visits
+          [(a.type.name, a.idx, a.trip) for a in r])  # a.idx = index into clients/depots, not locations
 ```
 
 Fast path for big matrices: build `ProblemData(...)` directly with numpy arrays (see table above) and call `pyvrp.solve(data, stop=MaxRuntime(30), params=params)`. This avoids n² Python `add_edge` calls.
@@ -343,7 +344,7 @@ D_hgv, T_hgv = ors_matrix(coords, "driving-hgv")
 D_bike, T_bike = ors_matrix(coords, "cycling-electric")
 np.savez("matrices.npz", D_hgv=D_hgv, T_hgv=T_hgv, D_bike=D_bike, T_bike=T_bike)
 ```
-(Note: `None` entries appear for unroutable points. Snap points to roads first or replace them with a large value. Also note the per-request body carries *all* `locations`; for big n, pass only the union of src+dst to stay under payload limits.)
+(Untested against the live API, because it needs a key; the client signature was checked against openrouteservice 2.4.0. Note: `None` entries appear for unroutable points. Snap points to roads first or replace them with a large value. Also note the per-request body carries *all* `locations`; for big n, pass only the union of src+dst to stay under payload limits.)
 
 ## 8. SimPy – fit assessment
 

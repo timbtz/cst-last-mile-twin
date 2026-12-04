@@ -20,30 +20,41 @@ PARAMETERS = [
     p("demand.eup_per_day", "Pallets per day into the area", 20, "EUP/day", "demand", 5, 2000,
       "Case example: bakery chain with 10 shops, about 2 pallets each."),
     p("demand.stops_per_day", "Delivery stops per day", 10, "stops/day", "demand", 1, 1000),
-    p("demand.kg_per_eup", "Average pallet weight", 250, "kg/EUP", "demand", 100, 600,
-      "Bakery goods are light; fruit and vegetables ~400–600 kg."),
+    p("demand.kg_per_eup", "Average pallet weight", 250, "kg/EUP", "demand", 150, 750,
+      "Bakery ~250 kg (150–350); fruit & vegetables ~550 kg (450–750). CST max 1 t per pallet.", origin=R, source_ref="docs/research/zurich-context-and-demand.md#5"),
     p("demand.deadline_h", "Delivery deadline", 7.0, "h (clock)", "demand", 6.0, 10.0, "Case: before 07:00."),
     p("demand.operating_days_year", "Delivery days per year", 300, "days/year", "demand", 250, 360, "Mon–Sat."),
 
     # ----- geography
-    p("geo.road_distance_km", "Road distance consolidation hub → city area", 60, "km", "geo", 30, 120,
-      "Härkingen → Zurich by A1 is roughly 60–65 km; refine with OpenRouteService."),
-    p("geo.funicular_distance_km", "Funicular distance consolidation hub → distribution hub", 50, "km", "geo", 20, 80,
-      "Starts at the CST reference distance (5_System)."),
-    p("geo.service_area_km2", "Delivery area", 8, "km²", "geo", 1, 90, "Roughly Kreis 1 plus parts of Kreis 4/5."),
+    p("geo.road_distance_km", "Road distance consolidation hub → city area", 70, "km", "geo", 50, 120,
+      "Härkingen → Zurich: 66.8–72.8 km (free-flow routing).", origin=R, source_ref="docs/research/zurich-context-and-demand.md#1"),
+    p("geo.funicular_distance_km", "Funicular distance consolidation hub → distribution hub", 72, "km", "geo", 40, 80,
+      "CST first section Härkingen–Zurich is ~70–75 km (Sachplan); the data pack's reference is 50 km.", origin=R, source_ref="docs/research/zurich-context-and-demand.md#1"),
+    p("geo.service_area_km2", "Delivery area", 7, "km²", "geo", 1, 90,
+      "Pilot corridor Kreis 5 → 4 → 1 (densest food-service districts)."),
     p("geo.circuity", "Road circuity factor (road km / straight-line km)", 1.3, "–", "geo", 1.1, 1.6),
     p("geo.bhh_constant", "Tour-length constant κ (Beardwood–Halton–Hammersley)", 0.7124, "–", "geo", 0.57, 0.92),
-    p("geo.hub_to_area_km", "Distribution hub → delivery area (stem)", 1.5, "km", "geo", 0.3, 6),
+    p("geo.hub_to_area_km", "Distribution hub → delivery area (stem)", 3, "km", "geo", 0.5, 6,
+      "Zentrum-Nord hub (Herdern/Hardturm area): customers 2–6 km away.", origin=R, source_ref="docs/research/zurich-context-and-demand.md#3"),
 
     # ----- road chain
-    p("road.speed_linehaul_kmh", "Truck line-haul speed (free flow)", 70, "km/h", "road", 40, 80),
+    p("road.speed_linehaul_kmh", "Truck line-haul speed (free flow)", 78, "km/h", "road", 50, 85,
+      "Härkingen → Zurich in 48–56 min at night.", origin=R, source_ref="docs/research/zurich-context-and-demand.md#1"),
     p("road.congestion_time_factor", "Congestion time factor on the line haul", 1.0, "×", "road", 1.0, 2.5,
-      "1.0 at 05:00; morning peak in Zurich is much higher."),
+      "1.0 before 06:00; TomTom Zurich: ×1.3 at 06:00, ×1.7 at 07–09, ×2.0 at 17:00.", origin=R, source_ref="docs/research/zurich-context-and-demand.md#6"),
+    p("road.night_ban_applies", "Night driving ban applies to this freight (> 3.5 t, 22:00–05:00)", 0, "on/off", "road", 0, 1,
+      "Off for fresh food: VRV Art. 91a lit. g exempts goods with a use-by period ≤ 30 days (bread, fruit, vegetables). "
+      "On for pharma and general cargo.", origin=R, source_ref="docs/research/zurich-context-and-demand.md#2"),
+    p("city.motor_access_h", "Earliest delivery by motor vehicles in the area", 5.0, "h (clock)", "road", 3.0, 5.5,
+      "Old-town pedestrian zones: delivery 05:00–12:00; Kreis 4 night-driving ban until 05:30. Cargo bikes are exempt.",
+      origin=R, source_ref="docs/research/zurich-context-and-demand.md#2"),
     p("road.linehaul_delay_min", "Construction / incident delay on the line haul", 0, "min", "road", 0, 180,
       "What-if: road works on the A1 section."),
     p("road.price_factor", "Road price factor (tolls, road pricing, fuel taxes)", 1.0, "×", "road", 0.8, 1.6,
       "What-if: +20 % road prices = 1.2. Applies to variable km cost of road vehicles on the line haul."),
-    p("road.ready_h", "Earliest truck departure if not banned", 4.0, "h (clock)", "road", 0, 6),
+    p("demand.ready_h", "Goods ready at the consolidation hub", 2.0, "h (clock)", "demand", 0.0, 4.5,
+      "Same for both chains. The truck leaves when goods are ready (or at 05:00 if the night ban applies); "
+      "the hub chain must first absorb funicular transit and two handling steps."),
     p("road.apply_congestion_surcharge", "Apply congestion surcharge", 1, "on/off", "road", 0, 1),
     p("road.apply_fuel_surcharge", "Apply fuel surcharge (diesel)", 1, "on/off", "road", 0, 1),
     p("road.apply_window_surcharge", "Apply 'delivery by 08:00' fee per shipment", 0, "on/off", "road", 0, 1,
@@ -51,11 +62,16 @@ PARAMETERS = [
     p("road.use_ev_practice_consumption", "E-trucks: use practice consumption", 0, "on/off", "road", 0, 1),
 
     # ----- routing (shared by both chains)
-    p("route.speed_city_kmh", "Urban speed (early morning)", 22, "km/h", "route", 10, 35),
-    p("route.service_min_per_stop", "Fixed service time per stop", 8, "min", "route", 3, 20),
+    p("route.speed_city_kmh", "Urban speed, vans and trucks (04:00–07:00)", 30, "km/h", "route", 17, 34,
+      "TomTom Zurich 2025: ~34 km/h 04–06, 26 at 06:00, 20 at 07–09, 22 all-day average.", origin=R, source_ref="docs/research/zurich-context-and-demand.md#6"),
+    p("route.speed_bike_kmh", "Cargo-bike speed (moving)", 14, "km/h", "route", 10, 18,
+      "Brussels / London cargo-bike studies.", origin=R, source_ref="docs/research/vehicles-and-routing-tools.md#2c"),
+    p("route.service_min_per_stop", "Fixed service time per stop", 6, "min", "route", 3, 15,
+      "Research: 5 min/stop + 2 min/EUP (vans); unloading per kg comes from the data pack's 5 min/1,000 kg.",
+      origin=R, source_ref="docs/research/vehicles-and-routing-tools.md#4"),
     p("route.load_min_per_tour", "Loading time per tour at the depot", 10, "min", "route", 3, 30),
-    p("route.lastmile_start_h", "Last-mile start at the distribution hub", 4.0, "h (clock)", "lastmile", 2.0, 6.0,
-      "Vehicles ≤ 3.5 t are not subject to the night driving ban."),
+    p("route.lastmile_start_h", "Earliest last-mile start (hub staffing)", 4.0, "h (clock)", "lastmile", 2.0, 6.0,
+      "Actual start is the later of this and the pallets' arrival at the hub. Vehicles ≤ 3.5 t are not subject to the night ban."),
     p("lastmile.price_factor", "Last-mile price factor", 1.0, "×", "lastmile", 0.8, 1.6),
 
     # ----- handling and hub
@@ -79,32 +95,38 @@ PARAMETERS = [
 ]
 
 # Vehicle capacities and e-cargo bike costs are not in the data pack.
+# Source: docs/research/vehicles-and-routing-tools.md (sections 1-2, "Recommended modelling defaults").
 VEHICLE_ASSUMPTIONS = {
-    #                  capacity_eup  note
-    "van35_diesel":   (4, "Box van: ~5–6 floor positions, payload 0.85 t usually binds first."),
-    "van35_bev":      (4, "As diesel van."),
-    "truck18_diesel": (15, "7.2–7.7 m box body."),
-    "truck18_bev":    (15, "As diesel truck."),
-    "semi40_diesel":  (33, "13.6 m trailer."),
-    "semi40_bev":     (33, "13.6 m trailer."),
-    "cargobike_bev":  (1, "Pallet-carrying e-cargo bike (e.g. ONO / Rytle class)."),
+    #                  capacity_eup  origin  note
+    "van35_diesel":   (5, R, "eSprinter L3 class: 4–5 floor positions (8 with box body); payload 0.85 t usually binds first."),
+    "van35_bev":      (5, R, "As diesel van."),
+    "truck18_diesel": (18, R, "18 EUP rigid (Gebrüder Weiss, Chalmers)."),
+    "truck18_bev":    (18, R, "As diesel truck."),
+    "semi40_diesel":  (33, R, "13.6 m trailer, 33 EUP."),
+    "semi40_bev":     (33, R, "13.6 m trailer, 33 EUP."),
+    "cargobike_bev":  (1, R, "1 EUP footprint or 1 roll container; Swiss law (ASTRA: 450 kg gross, 1.00 m wide) leaves ~150–180 kg payload."),
 }
 
-CARGOBIKE = dict(payload_t=0.25, var_chf_per_km=0.08, fix_chf_per_h=42.0, purchase_chf=15000, lifetime_years=5,
+CARGOBIKE = dict(payload_t=0.165, var_chf_per_km=0.12, fix_chf_per_h=37.5, purchase_chf=15000, lifetime_years=5,
                  km_per_year=8000, hours_per_year=2000)
+CARGOBIKE_NOTE = (" Rates: CHF 35–40/h (rider GAV minimum CHF 22.56–23.90/h gross + leasing + overhead) and CHF 0.10–0.15/km;"
+                  " speed ~14 km/h. Research estimate, low–medium confidence.")
 
 
 def apply_vehicle_assumptions(vehicles: list[dict]) -> None:
     for v in vehicles:
-        cap, note = VEHICLE_ASSUMPTIONS[v["id"]]
+        cap, origin, note = VEHICLE_ASSUMPTIONS[v["id"]]
         v["capacity_eup"] = cap
-        v["capacity_origin"] = A
+        v["capacity_origin"] = origin
         v["note"] = ((v.get("note") or "") + " Capacity: " + note).strip()
         if v["id"] == "cargobike_bev":
             v.update(CARGOBIKE)
+            v["origin"] = R
+            v["source_id"] = None
+            v["source_ref"] = "docs/research/vehicles-and-routing-tools.md#2c"
             v["total_chf_per_h"] = None
             v["total_chf_per_km"] = None
-            v["note"] += " Rates: rider ~CHF 36/h (hub staff rate as proxy) + bike capital and overhead."
+            v["note"] += CARGOBIKE_NOTE
 
 
 # Model choices (categorical) with defaults.
@@ -117,16 +139,19 @@ SCENARIOS = [
     dict(id="base", label="Base case", description="Data pack values and team defaults."),
     dict(id="a1_works", label="Road works on the A1", description="Construction on the motorway section: +90 min line-haul delay for trucks."),
     dict(id="road_pricing_20", label="Road prices +20 %", description="Road pricing / tolls raise the variable km cost of road vehicles by 20 %."),
-    dict(id="morning_peak", label="Morning peak", description="Line haul in the morning peak: congestion doubles truck travel time."),
+    dict(id="morning_peak", label="Morning peak", description="Delivery by 09:00 in the morning peak: line haul ×1.7, city 20 km/h (TomTom Zurich 2025)."),
+    dict(id="night_ban", label="Non-food freight (night ban)", description="Goods not exempt from the 22:00–05:00 ban for vehicles > 3.5 t (e.g. pharma): trucks leave at 05:00."),
     dict(id="bundled_shippers", label="Bakery + produce bundled", description="Case step 2: a fruit and vegetable wholesaler joins; heavier pallets, shared stops."),
 ]
 
 SCENARIO_MODIFIERS = [
     dict(scenario_id="a1_works", target="parameter", selector="road.linehaul_delay_min", field="value", value=90, note=None),
     dict(scenario_id="road_pricing_20", target="parameter", selector="road.price_factor", field="value", value=1.2, note=None),
-    dict(scenario_id="morning_peak", target="parameter", selector="road.congestion_time_factor", field="value", value=2.0, note=None),
+    dict(scenario_id="morning_peak", target="parameter", selector="road.congestion_time_factor", field="value", value=1.7, note=None),
+    dict(scenario_id="morning_peak", target="parameter", selector="route.speed_city_kmh", field="value", value=20, note=None),
     dict(scenario_id="morning_peak", target="parameter", selector="demand.deadline_h", field="value", value=9.0, note=None),
     dict(scenario_id="bundled_shippers", target="parameter", selector="demand.eup_per_day", field="value", value=34, note=None),
     dict(scenario_id="bundled_shippers", target="parameter", selector="demand.stops_per_day", field="value", value=14, note=None),
-    dict(scenario_id="bundled_shippers", target="parameter", selector="demand.kg_per_eup", field="value", value=330, note=None),
+    dict(scenario_id="bundled_shippers", target="parameter", selector="demand.kg_per_eup", field="value", value=374, note="20 EUP bakery @250 kg + 14 EUP produce @550 kg"),
+    dict(scenario_id="night_ban", target="parameter", selector="road.night_ban_applies", field="value", value=1, note="Non-food freight (e.g. pharma)"),
 ]

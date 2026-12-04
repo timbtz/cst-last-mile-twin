@@ -118,11 +118,12 @@ def test_what_if_directions(I):
     assert works["hub_cost_excl_mainhaul_per_eup"] == pytest.approx(base["hub_cost_excl_mainhaul_per_eup"])
     assert works["mainhaul_max_per_eup"] > base["mainhaul_max_per_eup"]
     assert pricing["mainhaul_max_per_eup"] > base["mainhaul_max_per_eup"]
-    assert works["road_last_delivery_h"] > base["road_last_delivery_h"]
+    assert works["road_transit_min"] > base["road_transit_min"]
 
 
 def test_infeasible_road_is_flagged_not_inflated(I):
-    r = model.evaluate(I, {"road.linehaul_delay_min": 150})
+    # non-food freight: the truck may only leave at 05:00, and road works add 150 min -> cannot reach 07:00
+    r = model.evaluate(I, {"road.night_ban_applies": 1, "road.linehaul_delay_min": 150})
     assert r["results"]["road_on_time"] is False
     assert any("late" in w for w in r["warnings"])
     assert math.isfinite(r["results"]["road_cost_per_eup"]) and r["results"]["road_cost_per_eup"] < 200

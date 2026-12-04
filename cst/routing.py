@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Callable
 
-from pyvrp import Model
+from pyvrp import Model, PenaltyParams, SolveParams
 from pyvrp.stop import MaxRuntime
 
 MICRO = 1_000_000
@@ -83,6 +83,13 @@ def circuity_matrix(places: list[Place], circuity: float = 1.3) -> list[list[flo
     return [[haversine_km(a, b) * circuity for b in places] for a in places]
 
 
+def auto_order_eup(stops: list[Stop], fleet: list[FleetType]) -> float:
+    """Largest order size (in roll-container steps of ½ EUP, max 1 EUP) that every vehicle type can carry."""
+    heaviest = max((s.kg for s in stops), default=250.0)
+    caps = [min(f.capacity_eup, math.floor(2 * f.payload_kg / heaviest) / 2) for f in fleet]
+    return max(0.5, min(1.0, *caps))
+
+
 def _split_orders(stops: list[Stop], order_eup: float) -> list[tuple[Stop, float, float]]:
     """Split each customer's demand into orders of at most `order_eup` pallets (same address).
 
@@ -101,9 +108,11 @@ def _split_orders(stops: list[Stop], order_eup: float) -> list[tuple[Stop, float
 
 def solve(depot: Place, stops: list[Stop], fleet: list[FleetType], *,
           km_matrix: list[list[float]] | None = None, circuity: float = 1.3,
-          runtime_s: float = 2.0, seed: int = 1, order_eup: float = 1.0) -> RoutingResult:
+          runtime_s: float = 2.0, seed: int = 1, order_eup: float | None = None) -> RoutingResult:
     places: list[Place] = [depot, *stops]
     km = km_matrix or circuity_matrix(places, circuity)
+    if order_eup is None:
+        order_eup = auto_order_eup(stops, fleet)
     orders = _split_orders(stops, order_eup)
     stop_index = {s.id: i + 1 for i, s in enumerate(stops)}      # index into places / km
 
@@ -140,7 +149,10 @@ def solve(depot: Place, stops: list[Stop], fleet: list[FleetType], *,
                     m.add_edge(a, b, distance=int(round(km[i][j] * 1000)),
                                duration=int(round(km[i][j] / speed * 3600)), profile=prof)
 
-    res = m.solve(stop=MaxRuntime(runtime_s), seed=seed, display=False)
+    # Costs are in micro-CHF, so the default penalty cap (1e5) is far below one metre-second of cost
+    # and PyVRP cannot push solutions back to feasibility; raise the cap accordingly.
+    params = SolveParams(penalty=PenaltyParams(max_penalty=1e10))
+    res = m.solve(stop=MaxRuntime(runtime_s), seed=seed, display=False, params=params)
     sol = res.best
     routes, served = [], set()
     tot_cost = tot_km = tot_h = 0.0
@@ -179,7 +191,7 @@ def solve(depot: Place, stops: list[Stop], fleet: list[FleetType], *,
 def fleet_from_inputs(I, vehicle_ids: dict[str, int], *, speed_kmh: dict[str, float] | None = None,
                       shift: tuple[float, float] = (4.0, 9.0), kg_per_eup: float | None = None) -> list[FleetType]:
     """Build PyVRP fleet types from the normalized vehicle table (costs incl. driver)."""
-    speeds = {"cargobike": 15.0, "van35": 22.0, "truck18": 20.0, "semi40": 18.0}
+    speeds = {"cargobike": 14.0, "van35": 22.0, "truck18": 20.0, "semi40": 18.0}   # research defaults
     speeds.update(speed_kmh or {})
     out = []
     for vid, count in vehicle_ids.items():

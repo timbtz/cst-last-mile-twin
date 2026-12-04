@@ -107,40 +107,45 @@ def var_rate(I: Inputs, P: dict, veh: dict, price_factor: float) -> float:
 
 
 def route(t: Trace, scope: str, I: Inputs, P: dict, veh_id: str, *, q: float, n: float, stem_km: float,
-          stem_min: float, start_h: float, price_factor: float) -> dict:
+          stem_min: float, start_h: float, price_factor: float, access_h: float | None = None) -> dict:
     """Continuous-approximation multi-tour route from a depot into the service area."""
     veh = I.vehicles[veh_id]
     kg = P["demand.kg_per_eup"]
-    cap = min(veh["capacity_eup"], math.floor(1000 * veh["payload_t"] / kg))
+    # half-pallet granularity: one roll container = 0.5 EUP (a CH-legal cargo bike takes one roll container)
+    cap = min(veh["capacity_eup"], math.floor(2 * 1000 * veh["payload_t"] / kg) / 2)
     t.rec("vehicle.capacity_eup", cap, scope, floor=veh["capacity_eup"], payload_t=veh["payload_t"], kg_per_eup=kg)
     cvar = t.rec("vehicle.var_rate", var_rate(I, P, veh, price_factor), scope, base=veh["var_chf_per_km"], price_factor=price_factor)
     cfix = veh["fix_chf_per_h"]
     warnings = []
-    if cap < 1:
-        warnings.append(f"{veh['label']}: one pallet ({kg:.0f} kg) exceeds the payload ({veh['payload_t']} t).")
-        cap = 1  # keep the model computable; flagged infeasible
+    if cap < 0.5:
+        warnings.append(f"{veh['label']}: even one roll container ({kg / 2:.0f} kg) exceeds the payload ({veh['payload_t']} t).")
+        cap = 0.5  # keep the model computable; flagged infeasible
 
     drop = q / n
     visits_per_stop = max(1, math.ceil(drop / cap))           # a stop bigger than the vehicle needs several visits
     nv = n * visits_per_stop
     drop_v = q / nv
     rho, kappa, area = P["geo.circuity"], P["geo.bhh_constant"], P["geo.service_area_km2"]
-    v_city = P["route.speed_city_kmh"]
+    v_city = P["route.speed_bike_kmh"] if veh["vehicle_class"] == "cargobike" else P["route.speed_city_kmh"]
     tau = t.rec("route.stop_time_min", P["route.service_min_per_stop"] + P["handling.load_unload_min_per_t"] * drop_v * kg / 1000,
                 scope, s=P["route.service_min_per_stop"], drop=drop_v)
     delta = t.rec("route.inter_stop_min", 60 * rho * kappa * math.sqrt(area / n) / v_city, scope)
     load = P["route.load_min_per_tour"]
+    # local access rules: motor vehicles may not deliver before access_h (pedestrian zones, district night bans).
+    # A dispatcher leaves as late as possible so the first drop coincides with access, instead of idling at the gate.
+    start_h = max(start_h, (access_h or 0) - (load + stem_min) / 60)
+    wait = 0.0
     window = (P["demand.deadline_h"] - start_h) * 60
 
-    by_cap = max(1, math.floor(cap / drop_v))
-    by_time = math.floor((window - stem_min - load) / (tau + delta)) if window > stem_min + load else 0
+    by_cap = max(1, math.floor(cap / drop_v + 1e-9))
+    by_time = math.floor((window - stem_min - load - wait) / (tau + delta)) if window > stem_min + load + wait else 0
     n_tour = min(by_cap, by_time)
     feasible = n_tour >= 1
     if not feasible:
         warnings.append(f"{scope}: no stop can be reached before the {P['demand.deadline_h']:.2f} h deadline "
                         f"(window {window:.0f} min, stem {stem_min:.0f} min) — deliveries are late.")
         n_tour = by_cap          # cost a capacity-limited tour; it simply arrives late (flagged, not inflated)
-    t.rec("route.stops_per_tour", n_tour, scope, by_capacity=by_cap, by_time=by_time, window_min=window)
+    t.rec("route.stops_per_tour", n_tour, scope, by_capacity=by_cap, by_time=by_time, window_min=window, access_wait_min=wait)
     m = t.rec("route.tours", math.ceil(nv / n_tour), scope)
     local_km = rho * kappa * math.sqrt(n * area)
     D = t.rec("route.distance_km", 2 * stem_km * m + local_km, scope, stem_km=stem_km, local_km=local_km)
@@ -149,7 +154,7 @@ def route(t: Trace, scope: str, I: Inputs, P: dict, veh_id: str, *, q: float, n:
 
     # tours per vehicle inside the window, then vehicles needed
     tour_stops_min = n_tour * (tau + delta)
-    first = load + stem_min + tour_stops_min                    # until last drop of the first tour
+    first = load + stem_min + wait + tour_stops_min             # until last drop of the first tour
     cycle = load + 2 * stem_min + tour_stops_min                # a full later tour
     tpv = 1 + max(0, math.floor((window - first) / cycle)) if window >= first else 1
     k = t.rec("route.vehicles", math.ceil(m / tpv), scope, tours_per_vehicle=tpv)
@@ -163,6 +168,7 @@ def route(t: Trace, scope: str, I: Inputs, P: dict, veh_id: str, *, q: float, n:
     return dict(vehicle=veh_id, capacity_eup=cap, tours=m, vehicles=k, tours_per_vehicle=tpv, stops_per_tour=n_tour,
                 distance_km=D, duration_h=T, cost_chf=C, night_chf=C_night, co2_kg=E, feasible=feasible,
                 last_delivery_h=last, avg_in_tour_min=load + stem_min + tour_stops_min / 2, c_km=cvar, c_h=cfix,
+                start_h=start_h,
                 stop_min=tau, inter_stop_min=delta, warnings=warnings)
 
 # ------------------------------------------------------------------ the model
@@ -181,7 +187,7 @@ def evaluate(I: Inputs, overrides: dict[str, float] | None = None, choices: dict
     K_h = t.rec("funicular.containers_per_h_dir", 3600 / P["funicular.cycle_s"])
     v_f = t.rec("funicular.speed_kmh", P["funicular.speed_m_s"] * 3.6)
     t_f = t.rec("funicular.transit_min", 60 * P["geo.funicular_distance_km"] / v_f + P["funicular.lift_transfer_min"])
-    night_hours = (P["route.lastmile_start_h"] + 24 - 22) if P["route.lastmile_start_h"] < 22 else 0
+    night_hours = (P["route.lastmile_start_h"] + 24 - 22) if P["route.lastmile_start_h"] < 22 else 0   # 22:00 -> start
     Q_night = t.rec("funicular.eup_per_night", K_h * P["funicular.eup_per_container"] * night_hours, None, hours=night_hours)
     i, life = P["hub.build.interest_rate"], P["hub.build.lifetime_years"]
     a = t.rec("hub.build.annuity_factor", i / (1 - (1 + i) ** -life))
@@ -197,12 +203,15 @@ def evaluate(I: Inputs, overrides: dict[str, float] | None = None, choices: dict
 
     # ---------------- road chain: direct truck from the consolidation hub
     rv = I.vehicles[ch["road_vehicle"]]
-    depart = max(I.ban_end_h, P["road.ready_h"]) if rv["heavy_vehicle"] else P["road.ready_h"]
+    banned = rv["heavy_vehicle"] and P["road.night_ban_applies"]
+    ready = P["demand.ready_h"]
+    h_step = P["handling.time_per_step_min"]
+    depart = max(I.ban_end_h, ready + h_step / 60) if banned else ready + h_step / 60
     t_lh = t.rec("road.linehaul_min", 60 * P["geo.road_distance_km"] / P["road.speed_linehaul_kmh"] * P["road.congestion_time_factor"]
                  + P["road.linehaul_delay_min"])
     t.rec("road.window_min", (P["demand.deadline_h"] - depart) * 60 - t_lh, None, depart_h=depart)
     road = route(t, "road", I, P, ch["road_vehicle"], q=q, n=n, stem_km=P["geo.road_distance_km"], stem_min=t_lh,
-                 start_h=depart, price_factor=P["road.price_factor"])
+                 start_h=depart, price_factor=P["road.price_factor"], access_h=P["city.motor_access_h"])
     s_cong = I.surcharges["congestion"] * P["road.apply_congestion_surcharge"]
     s_fuel_eff = s_fuel * P["road.apply_fuel_surcharge"] * (rv["powertrain"] == "diesel")
     s_win = I.surcharges["delivery_by_0800"] * P["road.apply_window_surcharge"]
@@ -211,11 +220,15 @@ def evaluate(I: Inputs, overrides: dict[str, float] | None = None, choices: dict
     c_road = t.rec("road.cost_per_eup", (road["cost_chf"] + C_sur + road["night_chf"]) / q + c_h_full)
 
     # ---------------- hub chain: CST container -> funicular -> distribution hub -> last mile
-    lm_start = P["route.lastmile_start_h"]
+    # pallets reach the distribution hub after loading, funicular transit, container unload and cross-dock
+    arrive_hub = ready + (h_step + t_f + h_step + h_step) / 60
+    lm_start = max(P["route.lastmile_start_h"], arrive_hub)
     stem_km = P["geo.hub_to_area_km"]
-    stem_min = 60 * stem_km / P["route.speed_city_kmh"]
+    lm_motor = I.vehicles[ch["lastmile_vehicle"]]["vehicle_class"] != "cargobike"
+    stem_min = 60 * stem_km / (P["route.speed_city_kmh"] if lm_motor else P["route.speed_bike_kmh"])
     lm = route(t, "lastmile", I, P, ch["lastmile_vehicle"], q=q, n=n, stem_km=stem_km, stem_min=stem_min,
-               start_h=lm_start, price_factor=P["lastmile.price_factor"])
+               start_h=lm_start, price_factor=P["lastmile.price_factor"],
+               access_h=P["city.motor_access_h"] if lm_motor else None)
     area = t.rec("hub.area_m2", max(P["hub.min_area_m2"], P["hub.m2_per_daily_eup"] * q))
     c_space = t.rec("hub.space_cost_per_eup", area * P["hub.rent_chf_m2_year"] / (q * P["demand.operating_days_year"]))
     c_unload = P["handling.cst_container_unload_chf"]
@@ -226,7 +239,6 @@ def evaluate(I: Inputs, overrides: dict[str, float] | None = None, choices: dict
     c_hub = t.rec("hub.cost_per_eup", c_chain + X)
 
     # ---------------- time
-    h_step = P["handling.time_per_step_min"]
     t_road = t.rec("time.road_transit_min", h_step + t_lh + road["stops_per_tour"] * (road["stop_min"] + road["inter_stop_min"]) / 2)
     t_hub = t.rec("time.hub_transit_min", h_step + t_f + h_step + h_step + P["route.load_min_per_tour"] + stem_min
                   + lm["stops_per_tour"] * (lm["stop_min"] + lm["inter_stop_min"]) / 2)
@@ -244,6 +256,9 @@ def evaluate(I: Inputs, overrides: dict[str, float] | None = None, choices: dict
 
     return {
         "choices": ch,
+        "schedule": {"goods_ready_h": ready, "truck_depart_h": depart, "truck_banned": bool(banned),
+                     "hub_arrival_h": arrive_hub, "lastmile_start_h": lm_start, "deadline_h": P["demand.deadline_h"],
+                     "motor_access_h": P["city.motor_access_h"]},
         "results": {
             "road_cost_per_eup": c_road, "hub_cost_excl_mainhaul_per_eup": c_chain, "mainhaul_max_per_eup": x_max,
             "mainhaul_price_per_eup": X, "hub_cost_per_eup": c_hub, "saving_per_eup": c_road - c_hub,
@@ -285,7 +300,7 @@ def evaluate(I: Inputs, overrides: dict[str, float] | None = None, choices: dict
 # Scenario definitions and what-if knobs are not uncertainties: they are explored with scenarios,
 # sliders and the volume curve, not in the tornado chart.
 SENSITIVITY_EXCLUDE_CATEGORIES = {"demand", "result"}
-SENSITIVITY_EXCLUDE_KEYS = {"road.linehaul_delay_min", "road.price_factor", "lastmile.price_factor", "road.ready_h",
+SENSITIVITY_EXCLUDE_KEYS = {"road.linehaul_delay_min", "road.price_factor", "lastmile.price_factor",
                             "route.lastmile_start_h", "road.diesel_price_chf_l"}
 
 

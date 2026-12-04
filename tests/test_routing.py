@@ -30,10 +30,12 @@ def test_all_pallets_delivered_before_deadline(I):
 
 def test_cargo_bikes_split_multi_pallet_stops(I):
     hub, stops = _instance(n=4, eup=2.0)
-    r = routing.solve(hub, stops, routing.fleet_from_inputs(I, {"cargobike_bev": 4}), runtime_s=0.5)
+    r = routing.solve(hub, stops, routing.fleet_from_inputs(I, {"cargobike_bev": 8}), runtime_s=1.0)
     assert r.feasible and not r.unserved
     assert all(rt["trips"] >= 1 for rt in r.routes)
-    assert sum(rt["trips"] for rt in r.routes) >= 8          # one pallet per trip
+    # 250 kg pallets exceed a CH-legal cargo bike's ~165 kg payload: one roll container (½ EUP) per trip
+    assert routing.auto_order_eup(stops, routing.fleet_from_inputs(I, {"cargobike_bev": 1})) == 0.5
+    assert sum(rt["trips"] for rt in r.routes) >= 16
 
 
 def test_route_cost_uses_data_pack_rates(I):
