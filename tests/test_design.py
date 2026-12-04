@@ -33,3 +33,12 @@ def test_supermarket_defaults_and_access_floor(ctx):
     assert sm and all(s.service_min == 30 for s in sm)
     assert all(s.window[0] >= 5.0 for s in sm if s.district == "kreis_1")
     assert any(s.window[0] == 4.0 for s in sm if s.district not in ("kreis_1", "kreis_4"))
+
+
+def test_ranking_splits_shared_stops_by_shipper(ctx):
+    I, con = ctx
+    r = design.design(I, con, shippers=["P1", "V1"], max_depots=1, runtime_s=1.0, workers=1)
+    ids = {x["id"] for x in r["ranking"]["shippers"]}
+    assert {"P1", "V1"} <= ids
+    tot = sum(x["revenue"] for x in r["ranking"]["shippers"])
+    assert tot == pytest.approx(r["best"]["revenue_day"], rel=1e-6)

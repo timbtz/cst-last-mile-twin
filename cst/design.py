@@ -238,17 +238,18 @@ def ranking(I, P, best: dict, stops: list[routing.Stop], con: sqlite3.Connection
     names = {r["id"]: r["label"] for r in con.execute("SELECT id, label FROM shipper")}
 
     def group(key_fn, label_fn):
+        """key_fn returns {group key: share of the stop} (a stop shared by shippers is split by their pallets)."""
         g: dict[str, dict] = {}
         for s in stops:
-            key = key_fn(s)
-            x = g.setdefault(key, {"id": key, "label": label_fn(key), "customers_total": 0, "customers_served": 0,
-                                   "eup": 0.0, "revenue": 0.0, "cost": 0.0})
-            x["customers_total"] += 1
-            if s.id in served:
-                x["customers_served"] += 1
-                x["eup"] += s.eup
-                x["revenue"] += s.prize_chf or 0
-                x["cost"] += contrib[s.id]["route_cost"] + per_eup * s.eup
+            for key, share in key_fn(s).items():
+                x = g.setdefault(key, {"id": key, "label": label_fn(key), "customers_total": 0, "customers_served": 0,
+                                       "eup": 0.0, "revenue": 0.0, "cost": 0.0})
+                x["customers_total"] += 1
+                if s.id in served:
+                    x["customers_served"] += 1
+                    x["eup"] += s.eup * share
+                    x["revenue"] += (s.prize_chf or 0) * share
+                    x["cost"] += (contrib[s.id]["route_cost"] + per_eup * s.eup) * share
         rows = []
         for x in g.values():
             x["contribution"] = x["revenue"] - x["cost"]
@@ -271,8 +272,13 @@ def ranking(I, P, best: dict, stops: list[routing.Stop], con: sqlite3.Connection
     car_rows.sort(key=lambda x: -x["eup"])
     for i, x in enumerate(car_rows, 1):
         x["rank"] = i
-    return {"shippers": group(lambda s: (s.shipper or "").split("+")[0], lambda k: names.get(k, k)),
-            "customer_types": group(lambda s: s.customer_type or "store", lambda k: scenario.TYPE_LABELS.get(k, k.title())),
+    def shipper_shares(s):
+        parts = s.parts or {(s.shipper or "").split("+")[0]: s.eup}
+        tot = sum(parts.values()) or 1.0
+        return {k: v / tot for k, v in parts.items()}
+
+    return {"shippers": group(shipper_shares, lambda k: names.get(k, k)),
+            "customer_types": group(lambda s: {s.customer_type or "store": 1.0}, lambda k: scenario.TYPE_LABELS.get(k, k.title())),
             "carriers": car_rows,
             "method": "Route cost split over its stops (½ by pallets, ½ per stop); handling, main haul, feeder and depot costs per pallet."}
 

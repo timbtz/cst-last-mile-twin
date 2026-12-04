@@ -2,12 +2,13 @@
  * Entry point: theme, nav, reveal, shared model state, and lazy start of each
  * section (each isolated: one failing section never breaks the page).
  */
-import { $, $$, html } from './lib/dom.js';
+import { $, $$, html, originLegend } from './lib/dom.js';
 import { initTheme } from './lib/theme.js';
 import { initState, state } from './lib/state.js';
 import { initHero } from './viz/hero.js';
-import { initHeroCity } from './viz/hero-city.js';
-import { initWalkthrough, originLegend } from './viz/walkthrough.js';
+import { initHeroMap } from './viz/hero-map.js';
+import { initSystem } from './viz/system.js';
+import { initConfigurator } from './viz/configurator.js';
 import { initGivens } from './viz/givens.js';
 import { initCase } from './viz/case.js';
 import { initDerive } from './viz/derive.js';
@@ -110,12 +111,13 @@ async function boot() {
     fail('#top', new Error(`model API not reachable (${err.message}). Start it with: uv run uvicorn cst.api:app --port 8650`));
   }
   if (!state.meta) return;
-  initHeroCity($('#top')).catch(err => fail('#top', err));
+  initHeroMap($('#top')).catch(err => fail('#top', err));
   originLegend($('#origin-legend'));
   // The Switzerland network (road, rail, funicular) is context: it starts when its <details> is opened.
   const net = $('#network');
   net?.addEventListener('toggle', () => { if (net.open) initHero(net).catch(err => fail('#network', err)); }, { once: true });
-  lazy('#story', initWalkthrough);
+  lazy('#system', initSystem);
+  lazy('#configurator', initConfigurator);
   lazy('#givens', initGivens);
   lazy('#case', initCase);
   lazy('#constraints', initClock);

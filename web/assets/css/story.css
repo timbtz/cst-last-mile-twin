@@ -1,14 +1,13 @@
 /* ─────────────────────────────────────────────────────────────────────────
-   The step-by-step story (section #story), the Zürich hero and the small
+   The step-by-step walkthrough (section #system), the Zürich hero and the small
    pieces added with the page restructure. Colours come from the tokens in
    base.css, so everything follows light / dark.
-   The map is an SVG in a fixed 1000 × 720 user space; layers are switched by
-   classes on <svg class="smap"> so every transition lives here.
+   The stage map is a MapLibre map (see system.css); this file keeps the
+   scrolly layout and the data-panel pieces.
    ───────────────────────────────────────────────────────────────────────── */
 
 /* ───────────────────────── Hero: Zürich last mile ───────────────────────── */
 .hero__city { margin: 0; padding: 0; overflow: hidden; display: flex; flex-direction: column; }
-.hero__canvas--city { cursor: default; background: var(--surface-2); }
 .hero__city .hero__counts { display: flex; flex-wrap: wrap; gap: 6px; }
 .hero__legend i { flex: none; }
 
@@ -33,80 +32,6 @@
 .step .tex { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 8px 0 0; max-width: 100%; font-size: 14px; }
 .step__links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px !important; }
 .step__links .btn { text-decoration: none; }
-
-/* ───────────────────────── The map ───────────────────────── */
-.smap { display: block; width: 100%; aspect-ratio: 1000 / 720; max-height: 50vh; font-family: var(--mono); }
-.smap .city { fill: var(--land); stroke: var(--land-line); stroke-width: 2; }
-.smap .district { fill: none; stroke: var(--land-line); stroke-width: 1; opacity: .7; }
-.smap .lake { fill: var(--lake); stroke: var(--lake-line); stroke-width: 1; }
-.smap .lbl { font: 500 17px var(--mono); fill: var(--text); paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
-
-/* approach: A1 and funicular */
-.smap .a1 { fill: none; stroke: var(--road); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0;
-  transition: stroke-dashoffset 1s var(--ease), opacity .4s; }
-.smap.show-a1 .a1 { stroke-dashoffset: 0; opacity: .9; }
-.smap .arrowhead--road { fill: var(--road); opacity: 0; transition: opacity .4s; }
-.smap.show-a1 .arrowhead--road { opacity: 1; transition-delay: .7s; }
-.smap .note { opacity: 0; transition: opacity .5s; }
-.smap .note--road { fill: var(--road); }
-.smap .note--cst { fill: var(--cst); }
-.smap.show-a1 .note--road, .smap.show-cst .note--cst { opacity: 1; }
-.smap .cst-branch { fill: none; stroke: var(--cst); stroke-width: 3; stroke-dasharray: 3 8; opacity: 0; transition: opacity .5s; }
-.smap .cst-line { fill: none; stroke: var(--cst); stroke-width: 8; stroke-linecap: round; opacity: 0; transition: opacity .5s; }
-.smap .cst-flow { fill: none; stroke: var(--surface); stroke-width: 3.2; stroke-dasharray: 5 9; opacity: 0; transition: opacity .5s; }
-.smap.show-cst .cst-line { opacity: .95; }
-.smap.show-cst .cst-branch { opacity: .5; }
-.smap.flow .cst-flow { opacity: .95; animation: cst-flow .9s linear infinite; }
-.smap.is-paused .cst-flow, .smap.is-paused .hub__pulse { animation-play-state: paused; }
-@keyframes cst-flow { to { stroke-dashoffset: -14; } }
-
-/* routes: drawn in with pathLength = 1 */
-.smap .rt { fill: none; stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: butt; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0;
-  transition: stroke-dashoffset 1.3s var(--ease) var(--d, 0ms), opacity .45s, stroke-width .3s; }
-.smap .rt--truck { stroke: var(--road); stroke-width: 2.3; }
-.smap .rt--van { stroke: var(--lastmile); }
-.smap .rt--reefer { stroke: var(--rail); }
-.smap .rt--bike { stroke: var(--warn); }
-.smap.show-trucks .rt--truck, .smap.show-lm .routes--lm .rt { stroke-dashoffset: 0; opacity: .82; }
-.smap.dim-trucks .routes--truck .rt { opacity: .2; }
-.smap.dim-lm .routes--lm .rt { opacity: .22; }
-.smap.focus-lm .routes--lm .rt:not(.is-focus) { opacity: .45; }
-.smap.focus-lm .routes--lm .rt.is-focus { stroke-width: 5; opacity: 1; }
-
-/* customers */
-.smap .cust { opacity: 0; transition: opacity .5s; cursor: pointer; }
-.smap .cust .dot { fill: var(--cs); stroke: var(--surface); stroke-width: .9; transition: fill .45s; }
-.smap .cust .ring-bg { fill: none; stroke: var(--line-strong); stroke-width: 2; opacity: 0; transition: opacity .5s; }
-.smap .cust .ring { fill: none; stroke: var(--cs); stroke-width: 2.6; stroke-linecap: round; opacity: 0; transition: opacity .5s; }
-.smap.show-cust .cust { opacity: 1; }
-.smap.show-windows .cust .ring { opacity: 1; }
-.smap.show-windows .cust .ring-bg { opacity: .55; }
-.smap.dim-cust .cust { opacity: .6; }
-.smap.dim-cust .cust .dot { fill: var(--faint); }
-.smap.by-vehicle .cust .dot { fill: var(--cv, var(--faint)); }
-.smap.by-hub .cust .dot { fill: var(--ch, var(--faint)); }
-.smap.seq .cust { opacity: .09; }
-.smap.seq .cust.is-in { opacity: 1; }
-.smap .cust:hover .dot { stroke: var(--text); stroke-width: 1.8; }
-
-/* hubs, badges, the vehicle that is followed */
-.smap .hub rect { stroke: var(--surface); stroke-width: 3; }
-.smap .hub--main rect { fill: var(--accent); }
-.smap.by-hub .hub--main rect { fill: var(--ch, var(--accent)); }
-.smap .hub--alt { opacity: 0; transition: opacity .5s; }
-.smap .hub--alt rect { fill: var(--ch, var(--faint)); }
-.smap.show-hubs .hub--alt { opacity: 1; }
-.smap .lbl--hub { font-weight: 600; }
-.smap .hub__pulse { fill: none; stroke: var(--accent); stroke-width: 2.5; opacity: 0; }
-.smap.hub-on .hub__pulse { animation: hub-pulse 2.4s ease-out infinite; }
-@keyframes hub-pulse { 0% { opacity: .8; transform: scale(.45); } 100% { opacity: 0; transform: scale(1.5); } }
-.smap .badge__in { opacity: 0; transition: opacity .5s; }
-.smap.show-handling .badge__in { opacity: 1; }
-.smap.show-handling .badge--2 .badge__in { transition-delay: .4s; }
-.smap .badge rect { fill: var(--accent); }
-.smap .badge__t { font: 600 17px var(--mono); fill: var(--accent-ink); }
-.smap .van { fill: var(--text); stroke: var(--surface); stroke-width: 3; }
-.smap .van__clock { font-weight: 600; font-size: 20px; }
 
 /* ───────────────────────── The data panel ───────────────────────── */
 .pp-title { display: flex; justify-content: space-between; align-items: center; gap: 6px 10px; flex-wrap: wrap; margin: 0 0 10px;
@@ -214,17 +139,11 @@ details.context .hero__stage { position: relative; }
   .scrolly__stage { grid-column: 1; grid-row: 1; position: sticky; top: 86px; z-index: 5; }
   .scrolly__steps { grid-column: 1; grid-row: 2; padding-bottom: 34vh; }
   .stage { position: static; background: var(--bg); padding-block: 6px; gap: 6px; box-shadow: 0 10px 14px -10px var(--bg); }
-  .smap { max-height: 34vh; }
   .stage__panel { min-height: 0; height: 24vh; overflow-y: auto; padding: 9px 11px; }
   .stage__legend { font-size: 10px; left: 5px; bottom: 5px; gap: 3px 4px; }
   .stage__legend span { padding: 2px 6px; }
   .step { min-height: 62vh; justify-content: flex-start; padding-top: 6vh; }
   .step h3 { max-width: none; }
-  .smap .lbl { font-size: 28px; stroke-width: 8px; }
-  .smap .badge__in { transform: scale(1.55); }
-  .smap .cust .dot { r: 5px; }
-  .smap .cust .ring { stroke-width: 3.4; }
-  .smap .rt { stroke-width: 2.8; }
   .pp-title { margin-bottom: 6px; }
   .pp-tags .tag { font-size: 9px; padding: 3px 5px; }
   .pp-duo { grid-template-columns: minmax(90px, 120px) 1fr 80px; gap: 7px; margin: 6px 0; }
@@ -237,7 +156,5 @@ details.context .hero__stage { position: relative; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .step, .smap *, .pp-bar span, .pp-stack .sbar__seg { transition: none !important; }
-  .smap.flow .cst-flow, .smap.hub-on .hub__pulse, .gantt__bar, .pp-duo--in { animation: none; }
-  .smap.hub-on .hub__pulse { opacity: .5; }
+  .step, .pp-bar span, .pp-stack .sbar__seg { transition: none !important; }
 }

@@ -150,10 +150,11 @@ def routing_instance(con: sqlite3.Connection, shippers: list[str], *, bundle: bo
             prev.window = (max(prev.window[0], w[0]), min(prev.window[1], w[1]))
             prev.service_min = max(prev.service_min, r["service_min"]) + 2
             prev.shipper = f"{prev.shipper}+{r['shipper_id']}"
+            prev.parts = {**(prev.parts or {}), r["shipper_id"]: (prev.parts or {}).get(r["shipper_id"], 0.0) + eup}
             continue
         stops.append(routing.Stop(f"{r['customer_node']}@{r['window_start']}", r["name"], r["lat"], r["lon"], eup=eup, kg=kg,
                                   service_min=r["service_min"], window=w, shipper=r["shipper_id"], temp_class=r["temp_class"],
-                                  district=district, customer_type=customer_type(r)))
+                                  district=district, customer_type=customer_type(r), parts={r["shipper_id"]: eup}))
     return depot, stops
 
 

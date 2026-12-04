@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>CST Last Mile Twin · Real map</title>
+  <meta name="description" content="The CST freight network and the Zürich last mile on a real map: swisstopo basemap, 3D terrain, animated trucks, trains, pallets and delivery tours on real streets.">
+  <meta name="theme-color" content="#0a0f15" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f5f1" media="(prefers-color-scheme: light)">
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- MapLibre GL JS (BSD-3-Clause) and deck.gl (MIT), pinned, no API key -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/deck.gl@9.2.11/dist.min.js" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="assets/css/base.css">
+  <link rel="stylesheet" href="assets/css/earth.css">
+  <script type="module" src="src/earth/main.js"></script>
+</head>
+<body class="earth">
+
+<header class="earth-bar">
+  <a class="earth-brand" href="index.html" title="Back to the model and the stylised map"><span class="earth-logo" aria-hidden="true"></span>CST&nbsp;Last&nbsp;Mile&nbsp;Twin</a>
+  <div class="controls earth-scenes" role="group" aria-label="Scene">
+    <button class="btn btn--ghost btn--sm" type="button" data-scene="switzerland" aria-pressed="true">Switzerland</button>
+    <button class="btn btn--ghost btn--sm" type="button" data-scene="zurich" aria-pressed="false">Zürich last mile</button>
+  </div>
+  <div class="earth-bar__right">
+    <div id="earth-basemaps" class="earth-basemaps"></div>
+    <button class="btn btn--ghost btn--sm" type="button" id="earth-animate" aria-pressed="true">Animation on</button>
+    <button class="btn btn--ghost btn--sm" type="button" id="theme-toggle">Theme: auto</button>
+  </div>
+</header>
+
+<main class="earth-main">
+  <div id="earth-map" class="earth-map" role="application" aria-label="Interactive map of the CST network and the Zürich last mile"></div>
+
+  <aside id="earth-panel" class="earth-panel" aria-label="Scene controls">
+    <button class="btn btn--ghost btn--sm earth-panel__toggle" type="button" id="earth-panel-toggle" aria-expanded="true">Hide</button>
+    <div id="earth-panel-body" class="earth-panel__body"><p class="small muted">Loading map…</p></div>
+  </aside>
+
+  <div class="earth-foot">
+    <div id="earth-legend" class="legend earth-legend" aria-label="Legend"></div>
+    <div class="earth-credits">
+      <span id="earth-note" class="status status--warn" hidden></span>
+      <span id="earth-attribution" class="earth-attribution"></span>
+    </div>
+  </div>
+  <div id="earth-tooltip" class="tooltip earth-tooltip" role="status" hidden></div>
+</main>
+
+<noscript><p style="padding:24px">This view needs JavaScript. The <a href="index.html">main page</a> explains the model.</p></noscript>
+</body>
+</html>

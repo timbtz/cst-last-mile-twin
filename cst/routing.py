@@ -51,6 +51,7 @@ class Stop(Place):
     required: bool = True
     district: str | None = None
     customer_type: str | None = None
+    parts: dict[str, float] | None = None   # shipper -> pallets when several shippers share this stop
 
 
 @dataclass

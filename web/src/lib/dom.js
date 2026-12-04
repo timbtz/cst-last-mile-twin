@@ -67,6 +67,19 @@ export const ORIGIN_HELP = {
   live: 'Computed live by the cost model API.',
 };
 
+/** The row that explains the honesty labels. */
+export function originLegend(host) {
+  if (!host) return;
+  clear(host);
+  html('b', { text: 'How to read the labels:' }, host);
+  for (const [o, help] of [['cst', 'from the CST data pack'], ['research', 'public source'], ['assumption', 'our assumption, with a range'],
+    ['derived', 'computed by an equation'], ['live', 'computed live by the model'], ['illustrative', 'schematic']]) {
+    const s = html('span', {}, host);
+    s.appendChild(originTag(o));
+    html('span', { class: 'small', text: ` ${help}` }, s);
+  }
+}
+
 /** Floating tooltip inside a positioned container. */
 export function tooltip(container) {
   const tip = html('div', { class: 'tooltip', hidden: true, role: 'status' }, container);
