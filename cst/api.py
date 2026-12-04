@@ -13,7 +13,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from cst import assumptions, db, model
+import random
+
+from cst import assumptions, db, model, routing
 from cst.equations import REGISTRY
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -107,6 +109,41 @@ def sensitivity(req: EvalRequest):
 def volume_curve(req: EvalRequest):
     I, ov = _resolve(req)
     return model.volume_curve(I, ov, req.choices, req.volumes)
+
+
+class RouteRequest(BaseModel):
+    hub: dict = Field(default_factory=lambda: {"id": "hub", "name": "Zurich distribution hub (assumed)", "lat": 47.3850, "lon": 8.5170})
+    stops: list[dict] | None = None          # [{id, name, lat, lon, eup, kg, service_min, window: [h0, h1], pickup_eup}]
+    demo_stops: int = 10                     # used when `stops` is None: seeded illustrative customers
+    seed: int = 7
+    fleet: dict[str, int] = Field(default_factory=lambda: {"van35_bev": 4, "cargobike_bev": 4})
+    shift: tuple[float, float] = (4.0, 9.0)
+    runtime_s: float = Field(1.0, le=10)
+
+
+@app.post("/api/route")
+def route(req: RouteRequest):
+    """Solve the last mile with PyVRP. Without explicit stops it generates labelled demo customers."""
+    _, I = state()
+    for vid in req.fleet:
+        if vid not in I.vehicles:
+            raise HTTPException(422, f"unknown vehicle {vid}")
+    hub = routing.Place(req.hub["id"], req.hub["name"], req.hub["lat"], req.hub["lon"])
+    if req.stops is None:
+        rng = random.Random(req.seed)
+        stops = [routing.Stop(f"demo{i}", f"Demo customer {i + 1}", 47.3769 + rng.uniform(-0.012, 0.012),
+                              8.5417 + rng.uniform(-0.018, 0.018), eup=2, kg=250, window=(req.shift[0], 7.0))
+                 for i in range(req.demo_stops)]
+        label = "illustrative"
+    else:
+        stops = [routing.Stop(**{**s, "window": tuple(s.get("window", (req.shift[0], 7.0)))}) for s in req.stops]
+        label = "input"
+    fleet = routing.fleet_from_inputs(I, req.fleet, shift=req.shift)
+    r = routing.solve(hub, stops, fleet, runtime_s=req.runtime_s, seed=req.seed)
+    return {"data_label": label, "feasible": r.feasible, "cost_chf": r.cost_chf, "cost_per_eup": r.cost_per_eup,
+            "distance_km": r.distance_km, "duration_h": r.duration_h, "eup": r.eup, "routes": r.routes,
+            "unserved": r.unserved, "hub": req.hub,
+            "stops": [{"id": s.id, "name": s.name, "lat": s.lat, "lon": s.lon, "eup": s.eup} for s in stops]}
 
 
 @app.post("/api/rebuild")
