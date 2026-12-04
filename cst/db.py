@@ -11,7 +11,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from cst import assumptions, cases, equations, scenario
+from cst import assumptions, cases, equations, retail, scenario
 from cst.ingest import datapack, mobitool
 from cst.sources import SOURCES
 
@@ -96,6 +96,7 @@ def build(db_path: Path = DB_PATH, raw: Path = RAW) -> Path:
         log.append(dict(file="web/data/geo/switzerland.json", sha256=hashlib.sha256(geo_ch.read_bytes()).hexdigest(),
                         table_name="node+edge", rows=n_nodes + n_edges, loaded_at=now))
     if geo_zh.exists():
+        retail.build(con, path=geo_zh)
         totals = scenario.build(con, path=geo_zh)
         log.append(dict(file="web/data/geo/zurich.json", sha256=hashlib.sha256(geo_zh.read_bytes()).hexdigest(),
                         table_name="shipper+demand", rows=sum(int(t["customers"]) for t in totals.values()), loaded_at=now))

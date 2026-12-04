@@ -12,6 +12,7 @@ import sqlite3
 from pathlib import Path
 
 CASES_DIR = Path(__file__).resolve().parent.parent / "web" / "data" / "cases"
+GENERATED_META: dict[str, dict] = {}        # cases built in code (e.g. cst/retail.py) register their meta here
 VEHICLES = {"truck18_diesel", "van35_diesel", "semi40_diesel", "truck18_bev", "van35_bev", "semi40_bev"}
 
 
@@ -20,10 +21,12 @@ def _hhmm(h: float) -> str:
 
 
 def load(con: sqlite3.Connection, path: Path) -> dict:
-    d = json.loads(path.read_text())
-    case_id = path.stem
+    return load_dict(con, path.stem, json.loads(path.read_text()), default_src=path.name)
+
+
+def load_dict(con: sqlite3.Connection, case_id: str, d: dict, default_src: str = "") -> dict:
     meta = d.get("meta", {})
-    src = "; ".join(s.get("url") or s.get("source", "") for s in meta.get("sources", []))[:500] or path.name
+    src = "; ".join(s.get("url") or s.get("source", "") for s in meta.get("sources", []))[:500] or default_src
     con.execute("DELETE FROM demand WHERE shipper_id IN (SELECT id FROM shipper WHERE case_id=?)", (case_id,))
     con.execute("DELETE FROM shipper WHERE case_id=?", (case_id,))
     con.execute("DELETE FROM upstream_flow WHERE case_id=?", (case_id,))
@@ -65,6 +68,15 @@ def load(con: sqlite3.Connection, path: Path) -> dict:
     return {"case_id": case_id, "title": meta.get("title", case_id), "shippers": totals}
 
 
+def default_fleet(case_id: str) -> dict[str, int]:
+    """Fleet offered to the solver. Supermarket drops (~9.5 EUP) need 18 t e-trucks; small drops suit vans and bikes."""
+    if case_id == "zurich":
+        return {"van35_bev": 60, "van35_bev:reefer": 30, "cargobike_bev": 40}
+    if case_id == "retail_zurich":
+        return {"truck18_bev": 80}
+    return {"truck18_bev": 40, "truck18_bev:reefer": 30, "van35_bev": 30}
+
+
 def list_cases(con: sqlite3.Connection) -> list[dict]:
     rows = con.execute("SELECT case_id, COUNT(*) AS shippers FROM shipper GROUP BY case_id ORDER BY case_id").fetchall()
     out = []
@@ -73,7 +85,9 @@ def list_cases(con: sqlite3.Connection) -> list[dict]:
         path = CASES_DIR / f"{r['case_id']}.json"
         if path.exists():
             meta = json.loads(path.read_text()).get("meta", {})
-        out.append({"case_id": r["case_id"], "shippers": r["shippers"],
+        elif r["case_id"] in GENERATED_META:
+            meta = GENERATED_META[r["case_id"]]
+        out.append({"case_id": r["case_id"], "shippers": r["shippers"], "default_fleet": default_fleet(r["case_id"]),
                     "title": meta.get("title") or ("Pharma + bakery + fresh produce (Zurich)" if r["case_id"] == "zurich" else r["case_id"]),
                     "story": meta.get("story")})
     return out

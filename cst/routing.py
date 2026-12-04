@@ -88,11 +88,15 @@ def circuity_matrix(places: list[Place], circuity: float = 1.3) -> list[list[flo
     return [[haversine_km(a, b) * circuity for b in places] for a in places]
 
 
-def auto_order_eup(stops: list[Stop], fleet: list[FleetType]) -> float:
-    """Largest order size (in roll-container steps of ½ EUP, max 1 EUP) that every vehicle type can carry."""
+def auto_order_eup(stops: list[Stop], fleet: list[FleetType], max_order_eup: float = 6.0) -> float:
+    """Largest order size (roll-container steps of ½ EUP) that every vehicle type can carry.
+
+    Small drops (pharmacies, cafés) stay single orders; a 9.5-pallet supermarket drop is split into a few
+    vehicle-sized orders instead of ~19 one-pallet clients, which keeps the instance small for PyVRP.
+    """
     heaviest = max((s.kg for s in stops), default=250.0)
     caps = [min(f.capacity_eup, math.floor(2 * f.payload_kg / heaviest) / 2) for f in fleet]
-    return max(0.5, min(1.0, *caps))
+    return max(0.5, min(max_order_eup, *caps))
 
 
 def _split_orders(stops: list[Stop], order_eup: float) -> list[tuple[Stop, float, float]]:
@@ -111,38 +115,49 @@ def _split_orders(stops: list[Stop], order_eup: float) -> list[tuple[Stop, float
     return out
 
 
-def solve(depot: Place, stops: list[Stop], fleet: list[FleetType], *,
+def solve(depot: Place | list[Place], stops: list[Stop], fleet: list[FleetType], *,
           km_matrix: list[list[float]] | None = None, circuity: float = 1.3,
-          runtime_s: float = 2.0, seed: int = 1, order_eup: float | None = None) -> RoutingResult:
-    places: list[Place] = [depot, *stops]
+          runtime_s: float = 2.0, seed: int = 1, order_eup: float | None = None,
+          fleet_by_depot: dict[str, list[FleetType]] | None = None) -> RoutingResult:
+    """Solve the last mile from one depot, or from several (multi-depot: each fleet type is available at
+    every depot with `count` vehicles, or per depot via `fleet_by_depot`; the solver decides which hub
+    serves which customer)."""
+    depots: list[Place] = depot if isinstance(depot, list) else [depot]
+    if fleet_by_depot:
+        fleet = [f for p in depots for f in fleet_by_depot.get(p.id, [])]
+    nd = len(depots)
+    places: list[Place] = [*depots, *stops]
     km = km_matrix or circuity_matrix(places, circuity)
     if order_eup is None:
         order_eup = auto_order_eup(stops, fleet)
     orders = _split_orders(stops, order_eup)
-    stop_index = {s.id: i + 1 for i, s in enumerate(stops)}      # index into places / km
+    stop_index = {s.id: i + nd for i, s in enumerate(stops)}     # index into places / km
 
     m = Model()
-    depot_loc = m.add_location(x=depot.lon, y=depot.lat, name=depot.id)
-    d = m.add_depot(depot_loc, name=depot.id)
+    depot_locs = [m.add_location(x=p.lon, y=p.lat, name=p.id) for p in depots]
+    ds = [m.add_depot(loc, name=p.id) for loc, p in zip(depot_locs, depots)]
     stop_locs = {s.id: m.add_location(x=s.lon, y=s.lat, name=s.id) for s in stops}
-    loc_place = [(depot_loc, 0)] + [(stop_locs[s.id], stop_index[s.id]) for s in stops]
+    loc_place = [(loc, i) for i, loc in enumerate(depot_locs)] + [(stop_locs[s.id], stop_index[s.id]) for s in stops]
 
     profiles = {}
     for f in fleet:
         key = round(f.speed_kmh, 3)
         if key not in profiles:
             profiles[key] = m.add_profile(name=f"{f.speed_kmh:g} km/h")
-    for f in fleet:
-        slots = int(round(f.capacity_eup * SLOTS_PER_EUP))
-        m.add_vehicle_type(
-            num_available=f.count, capacity=[slots, int(f.payload_kg), slots if f.reefer else 0],
-            start_depot=d, end_depot=d, tw_early=int(f.shift[0] * 3600), tw_late=int(f.shift[1] * 3600),
-            **({"shift_duration": int(f.max_shift_h * 3600)} if f.max_shift_h else {}),
-            unit_distance_cost=int(round(f.c_km * MICRO / 1000)),          # micro-CHF per metre
-            unit_duration_cost=int(round(f.c_h * MICRO / 3600)),           # micro-CHF per second
-            profile=profiles[round(f.speed_kmh, 3)], reload_depots=[d], max_reloads=f.max_reloads,
-            name=f.vehicle_id,
-        )
+    vt_meta: list[tuple[FleetType, int]] = []                      # vehicle type index -> (fleet type, depot index)
+    for di, d in enumerate(ds):
+        for f in (fleet_by_depot.get(depots[di].id, []) if fleet_by_depot else fleet):
+            slots = int(round(f.capacity_eup * SLOTS_PER_EUP))
+            m.add_vehicle_type(
+                num_available=f.count, capacity=[slots, int(f.payload_kg), slots if f.reefer else 0],
+                start_depot=d, end_depot=d, tw_early=int(f.shift[0] * 3600), tw_late=int(f.shift[1] * 3600),
+                **({"shift_duration": int(f.max_shift_h * 3600)} if f.max_shift_h else {}),
+                unit_distance_cost=int(round(f.c_km * MICRO / 1000)),          # micro-CHF per metre
+                unit_duration_cost=int(round(f.c_h * MICRO / 3600)),           # micro-CHF per second
+                profile=profiles[round(f.speed_kmh, 3)], reload_depots=[d], max_reloads=f.max_reloads,
+                name=f"{f.vehicle_id}@{depots[di].id}",
+            )
+            vt_meta.append((f, di))
     for s, eup, service in orders:
         slots = int(round(eup * SLOTS_PER_EUP))
         chilled = s.temp_class in CHILLED
@@ -166,8 +181,10 @@ def solve(depot: Place, stops: list[Stop], fleet: list[FleetType], *,
     routes, served = [], set()
     tot_cost = tot_km = tot_h = 0.0
     for r in sol.routes():
-        f = fleet[r.vehicle_type()]
-        path, schedule, visited = [[depot.lon, depot.lat]], [], []
+        f, di = vt_meta[r.vehicle_type()]
+        home = depots[di]
+        hp = [home.lon, home.lat]
+        path, schedule, visited = [hp], [], []
         for act in r.schedule():
             if act.is_client():
                 s, eup, _ = orders[act.idx]
@@ -178,23 +195,35 @@ def solve(depot: Place, stops: list[Stop], fleet: list[FleetType], *,
                     schedule.append({"stop": s.id, "trip": act.trip, "arrive_h": act.start_time / 3600, "eup": eup})
                 else:
                     schedule[-1]["eup"] += eup
-            elif act.is_depot() and path[-1] != [depot.lon, depot.lat]:
-                path.append([depot.lon, depot.lat])
-        if path[-1] != [depot.lon, depot.lat]:
-            path.append([depot.lon, depot.lat])
+            elif act.is_depot() and path[-1] != hp:
+                path.append(hp)
+        if path[-1] != hp:
+            path.append(hp)
         dist_km, dur_h = r.distance() / 1000, r.duration() / 3600
         cost = dist_km * f.c_km + dur_h * f.c_h
         tot_cost, tot_km, tot_h = tot_cost + cost, tot_km + dist_km, tot_h + dur_h
         routes.append({
-            "vehicle_id": f.vehicle_id, "label": f.label, "trips": r.num_trips(), "stops": visited, "path": path,
-            "eup": sum(x["eup"] for x in schedule), "distance_km": dist_km, "duration_h": dur_h, "cost_chf": cost,
-            "start_h": r.start_time() / 3600, "end_h": r.end_time() / 3600, "co2_kg": dist_km * f.co2_kg_per_km,
-            "last_delivery_h": max((x["arrive_h"] for x in schedule), default=None),
+            "vehicle_id": f.vehicle_id, "label": f.label, "depot_id": home.id, "trips": r.num_trips(), "stops": visited,
+            "path": path, "eup": sum(x["eup"] for x in schedule), "distance_km": dist_km, "duration_h": dur_h,
+            "cost_chf": cost, "start_h": r.start_time() / 3600, "end_h": r.end_time() / 3600,
+            "co2_kg": dist_km * f.co2_kg_per_km, "last_delivery_h": max((x["arrive_h"] for x in schedule), default=None),
             "schedule": schedule, "feasible": r.is_feasible(),
         })
     return RoutingResult(feasible=sol.is_feasible(), cost_chf=tot_cost, distance_km=tot_km, duration_h=tot_h,
                          eup=sum(s.eup for s in stops), routes=routes,
                          unserved=[s.id for s in stops if s.id not in served], runtime_s=runtime_s)
+
+
+def per_depot(result: RoutingResult) -> dict[str, dict]:
+    """Totals per depot (hub) of a (multi-depot) solution."""
+    out: dict[str, dict] = {}
+    for r in result.routes:
+        d = out.setdefault(r["depot_id"], {"routes": 0, "stops": set(), "eup": 0.0, "distance_km": 0.0, "cost_chf": 0.0, "co2_kg": 0.0})
+        d["routes"] += 1
+        d["stops"].update(r["stops"])
+        for k in ("eup", "distance_km", "cost_chf", "co2_kg"):
+            d[k] += r[k]
+    return {k: {**v, "stops": len(v["stops"])} for k, v in out.items()}
 
 
 def fleet_from_inputs(I, vehicle_ids: dict[str, int], *, speed_kmh: dict[str, float] | None = None,

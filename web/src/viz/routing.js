@@ -165,6 +165,34 @@ export async function initRouting(root) {
     } finally { clearInterval(timer); btn.disabled = false; }
   });
 
+  // ------------- where should goods arrive? (POST /api/scenario/{case}/hubs)
+  const hp = html('div', { class: 'panel', style: 'margin-top:16px' }, root.querySelector('.wrap'));
+  const hh = html('div', { class: 'panel__head' }, hp);
+  html('h3', { text: 'Where should goods arrive? CST city hubs compared' }, hh);
+  const hstatus = html('span', { class: 'tag tag--plain', text: scenario ? 'ready' : 'endpoint unavailable' }, hh);
+  html('p', { class: 'panel__sub', text: 'Last-mile cost from each candidate hub of the federal plan alone, and with several hubs open at once (the solver decides which hub serves which customer).' }, hp);
+  const hbtn = html('button', { class: 'btn btn--ghost', type: 'button', text: 'Compare hubs', disabled: !scenario }, html('div', { class: 'controls' }, hp));
+  const hout = html('div', { style: 'margin-top:12px' }, hp);
+  hbtn.addEventListener('click', async () => {
+    hbtn.disabled = true; hstatus.textContent = 'solving (≈1 min first time)'; clear(hout);
+    try {
+      const r = await post(`/api/scenario/${CASE}/hubs`, {});
+      const t = html('table', { class: 'tbl' }, html('div', { class: 'hscroll' }, hout));
+      const hr = html('tr', {}, html('thead', {}, t));
+      for (const h of ['Arrival', 'CHF / day', 'CHF / pallet', 'km', 'Routes', 'Customers per hub']) html('th', { text: h }, hr);
+      const tb = html('tbody', {}, t);
+      for (const x of [...r.single, ...r.combined]) {
+        const tr = html('tr', {}, tb);
+        html('td', { class: 'lbl', html: `${x.label === r.best ? '<b>' : ''}${x.label}${x.label === r.best ? ' ★</b>' : ''}` }, tr);
+        for (const v of [x.cost_chf, x.cost_per_eup, x.distance_km, x.routes]) html('td', { class: 'n', text: auto(v) }, tr);
+        html('td', { class: 'small', text: Object.entries(x.per_hub).map(([k, v]) => `${k.replace('hub_zurich_', '')}: ${v.stops}`).join(' · ') }, tr);
+      }
+      html('p', { class: 'note', text: `${fmt(r.stops)} stops, ${fmt(r.eup_per_day, 0)} pallets/day. ${r.note}` }, hout);
+      hstatus.className = 'tag tag--live'; hstatus.textContent = r.cached ? 'cached' : 'solved';
+    } catch (e) { html('div', { class: 'error-box', text: e.message }, hout); hstatus.textContent = 'failed'; }
+    finally { hbtn.disabled = false; }
+  });
+
   html('p', { class: 'note', html: 'Fleet notes: Swiss-legal e-cargo bikes carry about 165 kg, so they take roll containers, not full pallets. Vaccines need 2–8 °C (GDP); from January 2027 basic insurance pays for vaccinations in pharmacies, which means more small chilled drops.' }, spec);
 }
 

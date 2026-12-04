@@ -197,3 +197,18 @@ SHIPPERS = [
          rc_per_drop=0.4, drops_per_day=1, windows=[(5.5, 10.0)], service_min=8, night_ban=0, kg_per_rc=275, cold_share=1.0,
          source_ref="docs/research/pharma-vaccine-scenario.md#8.2"),
 ]
+
+
+# Zurich urban speed by hour of day, km/h (TomTom Traffic Index 2025, city area, weekdays;
+# docs/research/zurich-context-and-demand.md §6). Hours not listed are interpolated from neighbours.
+TRAFFIC_KMH = {0: 34, 4: 34, 5: 34, 6: 26, 7: 20, 8: 20, 9: 21, 12: 23, 16: 20, 17: 17, 18: 19, 20: 27, 22: 32, 23: 34}
+TRAFFIC_ALLDAY_KMH = 22.0          # the routing base speed for vans/trucks corresponds to the all-day average
+
+
+def traffic_kmh(hour: float) -> float:
+    hs = sorted(TRAFFIC_KMH)
+    h = hour % 24
+    lo = max(x for x in hs if x <= h)
+    hi = min((x for x in hs if x > h), default=24)
+    v_hi = TRAFFIC_KMH.get(hi % 24, TRAFFIC_KMH[0])
+    return TRAFFIC_KMH[lo] + (v_hi - TRAFFIC_KMH[lo]) * (h - lo) / (hi - lo)

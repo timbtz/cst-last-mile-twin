@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from cst import assumptions, cases, db, model, network, routing, scenario
+from cst import assumptions, cases, db, model, network, retail, routing, scenario
 from cst.equations import REGISTRY
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -227,7 +227,7 @@ def scenario_case(case_id: str):
 
 
 class ZurichRouteRequest(BaseModel):
-    fleet: dict[str, int] = Field(default_factory=lambda: {"van35_bev": 60, "van35_bev:reefer": 30, "cargobike_bev": 40})
+    fleet: dict[str, int] | None = None               # None = the case's default fleet (cases.default_fleet)
     shippers: list[str] | None = None                 # None = every shipper of the case
     runtime_s: float = Field(20.0, ge=1, le=90)
     seed: int = 1
@@ -239,6 +239,10 @@ def scenario_case_route(case_id: str, req: ZurichRouteRequest):
     """Bundled PyVRP last mile for a whole case + portfolio economics. Cached on disk."""
     con, I = state()
     all_ids = _case_shippers(con, case_id)
+    req = req.model_copy(update={"fleet": req.fleet or cases.default_fleet(case_id)})
+    for vid in req.fleet:
+        if vid.partition(":")[0] not in I.vehicles:
+            raise HTTPException(422, f"unknown vehicle {vid}")
     ship = [s for s in (req.shippers or all_ids) if s in all_ids] or all_ids
     n_demand = con.execute(f"SELECT COUNT(*) FROM demand WHERE shipper_id IN ({','.join('?' * len(ship))})", ship).fetchone()[0]
     key = hashlib.sha256(json.dumps([case_id, req.model_dump(), ship, n_demand, sorted(I.params.items())], sort_keys=True,
@@ -264,6 +268,73 @@ def scenario_case_route(case_id: str, req: ZurichRouteRequest):
     RUNS.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(out))
     return {**out, "cached": False}
+
+
+class HubRequest(BaseModel):
+    fleet: dict[str, int] | None = None
+    hubs: list[str] | None = None
+    runtime_s: float = Field(8.0, ge=1, le=30)
+
+
+@app.post("/api/scenario/{case_id}/hubs")
+def scenario_case_hubs(case_id: str, req: HubRequest):
+    """Where should goods arrive? Last-mile cost per candidate CST city hub, and hub combinations (multi-depot)."""
+    con, I = state()
+    _case_shippers(con, case_id)
+    fleet = req.fleet or cases.default_fleet(case_id)
+    key = hashlib.sha256(json.dumps([case_id, fleet, req.hubs, req.runtime_s, sorted(I.params.items())], sort_keys=True,
+                                    default=str).encode()).hexdigest()[:16]
+    cache = RUNS / f"hubs_{case_id}_{key}.json"
+    if cache.exists():
+        return {**json.loads(cache.read_text()), "cached": True}
+    out = scenario.hub_options(I, con, case_id, fleet, runtime_s=req.runtime_s, hub_ids=req.hubs)
+    RUNS.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(out))
+    return {**out, "cached": False}
+
+
+class MicrohubRequest(BaseModel):
+    cst_hub: str = "hub_zurich_zentrum_nord"
+    microhubs: list[dict] = Field(default_factory=list)   # [{id, name, lat, lon, fleet: {vehicle: n}}]
+    direct_fleet: dict[str, int] | None = None
+    hour: float = Field(6.0, ge=0, lt=24)
+    runtime_s: float = Field(10.0, ge=1, le=60)
+
+
+@app.post("/api/scenario/{case_id}/microhubs")
+def scenario_case_microhubs(case_id: str, req: MicrohubRequest):
+    """Two-echelon what-if: CST hub -> feeder e-trucks -> your micro-hubs -> small vehicles -> customers."""
+    con, I = state()
+    _case_shippers(con, case_id)
+    if not req.microhubs and not req.direct_fleet:
+        raise HTTPException(422, "place at least one micro-hub or give a direct fleet")
+    for h in req.microhubs:
+        if not {"id", "lat", "lon"} <= set(h):
+            raise HTTPException(422, "each micro-hub needs id, lat, lon")
+        for vid in (h.get("fleet") or {}):
+            if vid.partition(":")[0] not in I.vehicles:
+                raise HTTPException(422, f"unknown vehicle {vid}")
+    key = hashlib.sha256(json.dumps([case_id, req.model_dump(), sorted(I.params.items())], sort_keys=True,
+                                    default=str).encode()).hexdigest()[:16]
+    cache = RUNS / f"micro_{case_id}_{key}.json"
+    if cache.exists():
+        return {**json.loads(cache.read_text()), "cached": True}
+    try:
+        out = scenario.microhubs(I, con, case_id, req.cst_hub, req.microhubs, direct_fleet=req.direct_fleet,
+                                 hour=req.hour, runtime_s=req.runtime_s)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    RUNS.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(out))
+    return {**out, "cached": False}
+
+
+@app.get("/api/traffic/profile")
+def traffic_profile():
+    """Hour-of-day urban speeds used for routing (TomTom Traffic Index 2025, Zurich)."""
+    return {"source": "TomTom Traffic Index 2025, Zurich city area, weekdays (docs/research/zurich-context-and-demand.md §6)",
+            "allday_kmh": assumptions.TRAFFIC_ALLDAY_KMH,
+            "hours": [{"hour": h, "kmh": round(assumptions.traffic_kmh(h), 1)} for h in range(24)]}
 
 
 @app.post("/api/rebuild")

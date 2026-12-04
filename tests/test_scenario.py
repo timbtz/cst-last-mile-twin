@@ -66,3 +66,20 @@ def test_vaccine_layer_routes_on_cargo_bikes(con):
     depot, stops = scenario.routing_instance(con, ["V1"])
     r = routing.solve(depot, stops, routing.fleet_from_inputs(I, {"cargobike_bev": 6}, shift=(4.0, 16.0)), runtime_s=1.0)
     assert r.feasible and not r.unserved
+
+
+def test_microhubs_two_echelon_accounting(con):
+    I = model.load_inputs(con)
+    hubs = [{"id": "mh_a", "name": "A", "lat": 47.372, "lon": 8.543, "fleet": {"cargobike_bev": 8, "van35_bev": 6}},
+            {"id": "mh_b", "name": "B", "lat": 47.385, "lon": 8.525, "fleet": {"cargobike_bev": 8, "van35_bev": 6}}]
+    r = scenario.microhubs(I, con, "zurich", scenario.DIST_HUB, hubs, hour=6.0, runtime_s=1.0)
+    feeder = sum(e["feeder_cost_chf"] for e in r["echelon1"])
+    assert r["total_cost_chf_day"] == pytest.approx(r["echelon2"]["cost_chf"] + feeder + r["microhub_rent_chf_day"] + r["extra_handling_chf_day"])
+    assert sum(e["eup"] for e in r["echelon1"]) == pytest.approx(r["eup_per_day"], rel=1e-6)
+    assert set(r["assignment"].values()) <= {"mh_a", "mh_b"}
+
+
+def test_traffic_profile_slows_rush_hour():
+    from cst import assumptions
+    assert assumptions.traffic_kmh(5) > assumptions.traffic_kmh(8) > assumptions.traffic_kmh(17)
+    assert scenario.traffic_speeds(8)["cargobike"] == scenario.traffic_speeds(5)["cargobike"]

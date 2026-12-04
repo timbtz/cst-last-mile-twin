@@ -1,0 +1,1565 @@
+{
+ "meta": {
+  "generated": "2026-12-04",
+  "title": "Coop → 89 Zurich outlets: the retailer that already built its own 'CST' by rail",
+  "story": "Coop is a main shareholder of Cargo sous terrain, and its sites sit on the first section: the regional distribution centre Schafisheim is about 0.3 km from the planned hub, and a candidate hub plot lies directly west of the national DC in Wangen/Rickenbach. Since 2025 Coop has moved its Zurich city volume by train from Schafisheim to a city transhipment site at Hardfeld (3 trains a day, 58,000 truck journeys a year avoided), which is the CST logic on rails. The case is about 1,248 EUP a day for 60 supermarkets and 29 convenience shops, roughly eleven times the pharma case.",
+  "sources": [
+   {
+    "what": "Store locations (Coop supermarkets, Coop City, Coop Pronto, Coop to go)",
+    "source": "OpenStreetMap via Overpass API, 2026-12-04T21:19:34Z",
+    "url": "https://www.openstreetmap.org/copyright",
+    "licence": "ODbL 1.0, (c) OpenStreetMap contributors"
+   },
+   {
+    "what": "Districts, hub coordinates",
+    "source": "web/data/geo/zurich.json, web/data/geo/switzerland.json",
+    "url": "https://data.stadt-zuerich.ch/dataset/geo_stadtkreise",
+    "licence": "CC0 1.0"
+   },
+   {
+    "what": "Zurich rail hub Hardfeld: 3 trains/day since 26.06.2025, 58,000 truck journeys/year avoided",
+    "source": "Kanton Zürich, Koordinationsstelle Güterverkehr und Logistik, Jahresbericht 2025 (15.01.2026)",
+    "url": "https://www.zh.ch/content/dam/zhweb/bilder-dokumente/themen/mobilitaet/mobilitaetsplanung/güterverkehr-und-logistikkozept/kgl_jahresbericht_2025.pdf",
+    "licence": "public document, facts only"
+   },
+   {
+    "what": "Hardfeld hub: over 70 outlets, -80% CO2, railCare, biodiesel last-mile trucks",
+    "source": "UIRR / Keystone-SDA via blue News, 07–11.11.2025",
+    "url": "https://www.uirr.com/web-news/swiss-coop-opens-zurich-rail-hub",
+    "licence": "press, facts only"
+   },
+   {
+    "what": "Coop NVZ Wangen/Rickenbach: role, truck trips, rail share, CST hub plot next to the site",
+    "source": "BSB + Partner for Kanton Solothurn / Coop, Mobilitätskonzept Coop NVZ (version 30.06.2025)",
+    "url": "https://so.ch/fileadmin/internet/bjd/bjd-arp/Mitwirkung/NVZ_Coop/13-Beilage_8_KNP_NVZ_Coop_Mobilitaetskonzept_Mitwirkungsexemplar.pdf",
+    "licence": "public planning document, facts only"
+   },
+   {
+    "what": "Schafisheim: about 360 outlets, national frozen DC, bakery 60,000 t/year, CHF 600 m",
+    "source": "yumda.com, 09.03.2017",
+    "url": "https://www.yumda.com/de/news/1150744/lebensmittellogistik-der-superlative.html",
+    "licence": "press, facts only"
+   },
+   {
+    "what": "Coop 2025: supermarkets net sales CHF 12.4 bn, 982 supermarkets",
+    "source": "SRF / Keystone-ATS via swissinfo, 2026",
+    "url": "https://www.srf.ch/news/wirtschaft/wachstum-an-mehreren-orten-coop-erzielt-2025-umsatzrekord-und-gewinnt-marktanteile",
+    "licence": "press, facts only"
+   }
+  ],
+  "notes": [
+   "Research and method: docs/research/second-case-retail.md. Confidence: H = primary source read, M = secondary source or derivation, L = our assumption.",
+   "Volume anchor A: 58,000 truck journeys/year (H) / 2 (ASSUMED: counted in and out) / 307 delivery days (ASSUMED) x 18 EUP per swap body (M) x 85% fill (ASSUMED) = 1,445 EUP/day for 'over 70' outlets, about 20 EUP per outlet.",
+   "Volume anchor B: CHF 12.4 bn / 982 supermarkets (M) / CHF 2,000 retail value per EUP (ASSUMED) / 307 days = 20.6 EUP per supermarket and day.",
+   "Model: mean 20 EUP/day per supermarket (ASSUMED from A and B); 5 large stores (Coop City food halls, Letzipark) x1.5 (ASSUMED); all other supermarkets identical because store sizes are not public; convenience shops 2 EUP/day (ASSUMED).",
+   "Totals per delivery day: R1 595 + R2 595 + R3 58 = 1248 EUP = 1248 CST containers (1 EUP = 2 roll containers), i.e. 42 minutes of one tunnel direction at 1,800 containers/h. Model total is -14% against anchor A.",
+   "Split fresh/ambient 50%/50%, frozen 5% of total, delivery windows, service times and kg per roll container are ASSUMED. Frozen and bread ride with the fresh wave R1 (the shipper schema has no frozen class); upstream_flows keeps frozen separate.",
+   "rc_per_drop is per delivery window; each shipper has one window, so it is also the daily volume. A supermarket drop is about 9.5 EUP: it does not fit a 3.5 t van (5 EUP). Use truck18_bev for the last mile of R1/R2; vans or cargo bikes only suit R3.",
+   "night_ban = 1: trucks over 3.5 t may not drive 22:00–05:00, so windows start at 05:00.",
+   "Baseline 'direct trucks' = the state before 26.06.2025 (trucks Schafisheim -> city via A1, about 30 km). Today's real baseline is rail + truck from Hardfeld; compare CST against both.",
+   "upstream_flows cover only the Zurich-city share and only named sites (about 37% of the volume); the rest (fruit and vegetables, beverages, brand suppliers) reaches Schafisheim from many suppliers and is not modelled.",
+   "Store list = OSM inside the city boundary: supermarkets (incl. food halls of 4 Coop City stores), Coop Pronto and Coop to go. Excluded: Coop Vitality pharmacies (first case, supplied by pharma wholesale), Coop restaurants, fuel pumps, Coop City non-food floors (folded into the food-hall drop). Shops sharing an address (e.g. Coop + Coop to go at Stauffacher) are separate customers; merge them as shared-address stops.",
+   "Stores by district [supermarkets, convenience]: kreis_1 [6, 4], kreis_2 [4, 2], kreis_3 [6, 0], kreis_4 [4, 5], kreis_5 [4, 2], kreis_6 [4, 1], kreis_7 [3, 1], kreis_8 [4, 0], kreis_9 [9, 5], kreis_10 [5, 3], kreis_11 [8, 5], kreis_12 [3, 1]"
+  ]
+ },
+ "sites": [
+  {
+   "id": "coop_vz_schafisheim",
+   "kind": "distribution_centre",
+   "name": "Coop Verteilzentrale Schafisheim (regional DC + national frozen DC)",
+   "lat": 47.388,
+   "lon": 8.141,
+   "products": "Full Coop range for about 360 outlets in Zurich, north-west and central Switzerland; national frozen DC; empties centre; rail siding (railCare). Position: next to bus stop 'Schafisheim, Coop' [0.3 km straight line to hub_schafisheim]",
+   "feeds": "hub_schafisheim",
+   "confidence": "H",
+   "source": "https://www.yumda.com/de/news/1150744/lebensmittellogistik-der-superlative.html"
+  },
+  {
+   "id": "coop_bakery_schafisheim",
+   "kind": "producer",
+   "name": "Coop Grossbäckerei Schafisheim (Panofina)",
+   "lat": 47.3875,
+   "lon": 8.14211,
+   "products": "Bread and pastry, 60,000 t/year, largest bakery in Switzerland; same building complex as the DC [0.4 km straight line to hub_schafisheim]",
+   "feeds": "hub_schafisheim",
+   "confidence": "H",
+   "source": "https://www.yumda.com/de/news/1150744/lebensmittellogistik-der-superlative.html"
+  },
+  {
+   "id": "coop_nvz_wangen",
+   "kind": "distribution_centre",
+   "name": "Coop Nationale Verteilzentrale Wangen bei Olten / Rickenbach",
+   "lat": 47.33891,
+   "lon": 7.86339,
+   "products": "National DC for near-food and non-food for all Coop outlets; 450 heavy-vehicle trips/working day (2023), about 285 rail wagons/week; a candidate CST hub plot lies directly west of the site [0.5 km straight line to hub_rickenbach]",
+   "feeds": "hub_rickenbach",
+   "confidence": "H",
+   "source": "https://so.ch/fileadmin/internet/bjd/bjd-arp/Mitwirkung/NVZ_Coop/13-Beilage_8_KNP_NVZ_Coop_Mobilitaetskonzept_Mitwirkungsexemplar.pdf"
+  },
+  {
+   "id": "bell_oensingen",
+   "kind": "producer",
+   "name": "Bell Schweiz AG, fresh meat plant Oensingen",
+   "lat": 47.27911,
+   "lon": 7.71646,
+   "products": "Fresh meat and charcuterie (Bell Food Group, majority-owned by Coop). Position from OSM. hub_niederbipp (later stage) is nearer, about 0.9 km [6.2 km straight line to hub_neuendorf]",
+   "feeds": "hub_neuendorf",
+   "confidence": "M",
+   "source": "https://www.bellfoodgroup.com/en/"
+  },
+  {
+   "id": "emmi_suhr",
+   "kind": "vendor",
+   "name": "Emmi Schweiz AG, Suhr dairy (ex Mittelland Molkerei)",
+   "lat": 47.36627,
+   "lon": 8.07696,
+   "products": "Milk, cream, butter, milk drinks. Emmi as Coop supplier of this volume is an assumption [2.0 km straight line to hub_suhr]",
+   "feeds": "hub_suhr",
+   "confidence": "L",
+   "source": "https://www.yumda.com/en/news/1189748/emmi-invests-in-the-suhr-site-thus-expanding-100-years-of-dairy-tradition.html"
+  },
+  {
+   "id": "coop_pratteln",
+   "kind": "producer",
+   "name": "Coop Produktionszentrum Pratteln (Chocolats Halba, Sunray, Cave)",
+   "lat": 47.53004,
+   "lon": 7.68941,
+   "products": "Chocolate, dried fruit/nuts/spices, wine bottling. Not on the first CST section: road or rail to the Gäu hubs [25.5 km straight line to hub_haerkingen]",
+   "feeds": "hub_haerkingen",
+   "confidence": "M",
+   "source": "https://www.yumda.com/de/news/1152321/coop-eroeffnet-groessten-produktionsstandort-in-pratteln.html"
+  },
+  {
+   "id": "swissmill_zurich",
+   "kind": "vendor",
+   "name": "Swissmill (Coop), Sihlquai, Zürich",
+   "lat": 47.39027,
+   "lon": 8.52594,
+   "products": "Flour for all Coop bread; bulk counter-flow Zurich -> Schafisheim bakery, not palletised, so no CST flow is modelled [29.2 km straight line to hub_schafisheim]",
+   "feeds": "hub_schafisheim",
+   "confidence": "M",
+   "source": "https://en.wikipedia.org/wiki/Swissmill"
+  },
+  {
+   "id": "railcare_haerkingen",
+   "kind": "distribution_centre",
+   "name": "railCare AG (Coop rail subsidiary), Härkingen",
+   "lat": 47.31728,
+   "lon": 7.81142,
+   "products": "Coop-owned rail operator and intermodal terminal (swap bodies rail <-> truck). Position from OSM [0.1 km straight line to hub_haerkingen]",
+   "feeds": "hub_haerkingen",
+   "confidence": "M",
+   "source": "https://www.uirr.com/web-news/swiss-coop-opens-zurich-rail-hub"
+  },
+  {
+   "id": "coop_hardfeld_zurich",
+   "kind": "distribution_centre",
+   "name": "Coop / railCare rail transhipment Zürich Hardfeld (today's city hub)",
+   "lat": 47.3868,
+   "lon": 8.5118,
+   "products": "3 trains/day from Schafisheim since 26.06.2025 (opened 07.11.2025); swap bodies to trucks for over 70 city outlets. Position approximate: SBB site between Hardbrücke and Duttweilerbrücke [0.9 km straight line to hub_zurich_zentrum_sued]",
+   "feeds": "hub_zurich_zentrum_sued",
+   "confidence": "M",
+   "source": "https://www.zh.ch/content/dam/zhweb/bilder-dokumente/themen/mobilitaet/mobilitaetsplanung/güterverkehr-und-logistikkozept/kgl_jahresbericht_2025.pdf"
+  },
+  {
+   "id": "hub_schafisheim",
+   "kind": "cst_hub",
+   "name": "Hub Schafisheim",
+   "lat": 47.38899,
+   "lon": 8.13795,
+   "products": "CST hub (coordinates from web/data/geo/switzerland.json, SUG sectoral plan)",
+   "feeds": "hub_schafisheim",
+   "confidence": "M",
+   "source": "https://www.bav.admin.ch/"
+  },
+  {
+   "id": "hub_rickenbach",
+   "kind": "cst_hub",
+   "name": "Hub Rickenbach",
+   "lat": 47.33631,
+   "lon": 7.85728,
+   "products": "CST hub (coordinates from web/data/geo/switzerland.json, SUG sectoral plan)",
+   "feeds": "hub_rickenbach",
+   "confidence": "M",
+   "source": "https://www.bav.admin.ch/"
+  },
+  {
+   "id": "hub_haerkingen",
+   "kind": "cst_hub",
+   "name": "Hub Härkingen",
+   "lat": 47.31666,
+   "lon": 7.81204,
+   "products": "CST hub (coordinates from web/data/geo/switzerland.json, SUG sectoral plan)",
+   "feeds": "hub_haerkingen",
+   "confidence": "M",
+   "source": "https://www.bav.admin.ch/"
+  },
+  {
+   "id": "hub_neuendorf",
+   "kind": "cst_hub",
+   "name": "Hub Neuendorf",
+   "lat": 47.30995,
+   "lon": 7.78423,
+   "products": "CST hub (coordinates from web/data/geo/switzerland.json, SUG sectoral plan)",
+   "feeds": "hub_neuendorf",
+   "confidence": "M",
+   "source": "https://www.bav.admin.ch/"
+  },
+  {
+   "id": "hub_suhr",
+   "kind": "cst_hub",
+   "name": "Hub Suhr",
+   "lat": 47.38271,
+   "lon": 8.08869,
+   "products": "CST hub (coordinates from web/data/geo/switzerland.json, SUG sectoral plan)",
+   "feeds": "hub_suhr",
+   "confidence": "M",
+   "source": "https://www.bav.admin.ch/"
+  },
+  {
+   "id": "hub_zurich_zentrum_sued",
+   "kind": "cst_hub",
+   "name": "Hub Zürich Zentrum Süd",
+   "lat": 47.38604,
+   "lon": 8.50036,
+   "products": "CST hub (coordinates from web/data/geo/switzerland.json, SUG sectoral plan)",
+   "feeds": "hub_zurich_zentrum_sued",
+   "confidence": "M",
+   "source": "https://www.bav.admin.ch/"
+  }
+ ],
+ "upstream_flows": [
+  {
+   "from": "bell_oensingen",
+   "to": "coop_vz_schafisheim",
+   "product": "fresh meat, charcuterie",
+   "temp_class": "chilled_2_8",
+   "eup_per_day": 74.9,
+   "mode_today": "road",
+   "confidence": "L",
+   "basis": "ASSUMPTION: 6% of the Zurich-city volume (1248 EUP/day); supplier relation public, volume not."
+  },
+  {
+   "from": "emmi_suhr",
+   "to": "coop_vz_schafisheim",
+   "product": "dairy",
+   "temp_class": "chilled_2_8",
+   "eup_per_day": 74.9,
+   "mode_today": "road",
+   "confidence": "L",
+   "basis": "ASSUMPTION: 6% of the Zurich-city volume (1248 EUP/day); supplier relation public, volume not."
+  },
+  {
+   "from": "coop_nvz_wangen",
+   "to": "coop_vz_schafisheim",
+   "product": "near-food and non-food",
+   "temp_class": "ambient",
+   "eup_per_day": 187.2,
+   "mode_today": "road",
+   "confidence": "L",
+   "basis": "ASSUMPTION: 15% of the Zurich-city volume (1248 EUP/day); supplier relation public, volume not. Rail share NVZ -> regional DCs 40% (2023), target 70%."
+  },
+  {
+   "from": "coop_pratteln",
+   "to": "coop_vz_schafisheim",
+   "product": "chocolate, nuts, wine",
+   "temp_class": "ambient",
+   "eup_per_day": 37.4,
+   "mode_today": "road",
+   "confidence": "L",
+   "basis": "ASSUMPTION: 3% of the Zurich-city volume (1248 EUP/day); supplier relation public, volume not."
+  },
+  {
+   "from": "coop_bakery_schafisheim",
+   "to": "coop_vz_schafisheim",
+   "product": "bread and pastry",
+   "temp_class": "ambient",
+   "eup_per_day": 87.4,
+   "mode_today": "road",
+   "confidence": "L",
+   "basis": "ASSUMPTION: 7% of the Zurich-city volume (1248 EUP/day); supplier relation public, volume not. Same site as the DC: in-house transfer, about 0 km."
+  },
+  {
+   "from": "coop_vz_schafisheim",
+   "to": "hub_schafisheim",
+   "product": "fresh and chilled incl. bread (store-ready roll containers)",
+   "temp_class": "chilled_2_8",
+   "eup_per_day": 590.6,
+   "mode_today": "rail",
+   "confidence": "M",
+   "basis": "Sum of the shipper drops below. Today: railCare train Schafisheim -> Zürich Hardfeld (3 trains/day), then truck; before 26.06.2025 direct trucks via the A1. Split by temperature class is an ASSUMPTION."
+  },
+  {
+   "from": "coop_vz_schafisheim",
+   "to": "hub_schafisheim",
+   "product": "frozen",
+   "temp_class": "frozen",
+   "eup_per_day": 62.4,
+   "mode_today": "rail",
+   "confidence": "L",
+   "basis": "Sum of the shipper drops below. Today: railCare train Schafisheim -> Zürich Hardfeld (3 trains/day), then truck; before 26.06.2025 direct trucks via the A1. Split by temperature class is an ASSUMPTION."
+  },
+  {
+   "from": "coop_vz_schafisheim",
+   "to": "hub_schafisheim",
+   "product": "ambient food, beverages, near/non-food",
+   "temp_class": "ambient",
+   "eup_per_day": 595.0,
+   "mode_today": "rail",
+   "confidence": "M",
+   "basis": "Sum of the shipper drops below. Today: railCare train Schafisheim -> Zürich Hardfeld (3 trains/day), then truck; before 26.06.2025 direct trucks via the A1. Split by temperature class is an ASSUMPTION."
+  }
+ ],
+ "shippers": [
+  {
+   "id": "R1",
+   "label": "Coop fresh wave (chilled, frozen, bread) → supermarkets",
+   "sector": "retail",
+   "origin_site": "coop_vz_schafisheim",
+   "temp_class": "chilled_2_8",
+   "windows": [
+    [
+     5.0,
+     7.5
+    ]
+   ],
+   "service_min": 15,
+   "night_ban": 1,
+   "kg_per_rc": 110,
+   "baseline_vehicle": "truck18_diesel",
+   "customers": [
+    {
+     "id": "osm:node/1027136881",
+     "name": "Coop Zürich Mühlackerstrasse",
+     "lat": 47.42563,
+     "lon": 8.49698,
+     "district": "kreis_11",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/10711459945",
+     "name": "Coop Zürich Birmensdorferstrasse",
+     "lat": 47.36996,
+     "lon": 8.50917,
+     "district": "kreis_3",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/12224169402",
+     "name": "Coop Hofwiesenstrasse 185",
+     "lat": 47.40194,
+     "lon": 8.53452,
+     "district": "kreis_6",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/1365312935",
+     "name": "Coop Zürich Römerhof",
+     "lat": 47.36782,
+     "lon": 8.56081,
+     "district": "kreis_7",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/1584586785",
+     "name": "Coop Zürich Hofwiesenstrasse",
+     "lat": 47.41121,
+     "lon": 8.5446,
+     "district": "kreis_11",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/1756956245",
+     "name": "Coop Zürich Bärengasse",
+     "lat": 47.37029,
+     "lon": 8.53714,
+     "district": "kreis_1",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/1925758931",
+     "name": "Coop Zürich Wiedikon",
+     "lat": 47.37079,
+     "lon": 8.51586,
+     "district": "kreis_3",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/1934829189",
+     "name": "Coop Zürich Gutstrasse",
+     "lat": 47.37375,
+     "lon": 8.50234,
+     "district": "kreis_9",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/2028881218",
+     "name": "Coop Zürich Lindenplatz",
+     "lat": 47.38756,
+     "lon": 8.48547,
+     "district": "kreis_9",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/2264702137",
+     "name": "Coop Zürich Solidapark",
+     "lat": 47.38741,
+     "lon": 8.48892,
+     "district": "kreis_9",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/2323174782",
+     "name": "Coop Zürich Europaallee",
+     "lat": 47.37773,
+     "lon": 8.53472,
+     "district": "kreis_4",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/2335085510",
+     "name": "Coop Zürich Precisa",
+     "lat": 47.41119,
+     "lon": 8.56261,
+     "district": "kreis_12",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/246652001",
+     "name": "Coop Zürich Hönggermarkt",
+     "lat": 47.40253,
+     "lon": 8.49871,
+     "district": "kreis_10",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/2516241931",
+     "name": "Coop Zürich Westlink",
+     "lat": 47.39213,
+     "lon": 8.48982,
+     "district": "kreis_9",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/265776668",
+     "name": "Coop Zürich Fluntern",
+     "lat": 47.37642,
+     "lon": 8.55959,
+     "district": "kreis_7",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/266630559",
+     "name": "Coop Zürich Albisriederplatz",
+     "lat": 47.37772,
+     "lon": 8.51122,
+     "district": "kreis_3",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/267468996",
+     "name": "Coop Zürich Manessehof",
+     "lat": 47.36487,
+     "lon": 8.52101,
+     "district": "kreis_3",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/268603429",
+     "name": "Coop City Bellevue Food",
+     "lat": 47.36736,
+     "lon": 8.54617,
+     "district": "kreis_1",
+     "rc_per_drop": 29.0
+    },
+    {
+     "id": "osm:node/270692983",
+     "name": "Coop Zürich Seefeld",
+     "lat": 47.35794,
+     "lon": 8.55465,
+     "district": "kreis_8",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/271028686",
+     "name": "Coop Zürich Stadelhofen",
+     "lat": 47.36677,
+     "lon": 8.54808,
+     "district": "kreis_1",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/271029581",
+     "name": "Coop Zürich Kreuzplatz",
+     "lat": 47.3643,
+     "lon": 8.55513,
+     "district": "kreis_8",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/2743729939",
+     "name": "Coop Zürich Leimbach",
+     "lat": 47.32618,
+     "lon": 8.51445,
+     "district": "kreis_2",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/276363821",
+     "name": "Coop Zürich Wehntalerstrasse",
+     "lat": 47.41889,
+     "lon": 8.5057,
+     "district": "kreis_11",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/283103824",
+     "name": "Coop Zürich Scheffelstrasse",
+     "lat": 47.39365,
+     "lon": 8.52954,
+     "district": "kreis_10",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/283126967",
+     "name": "Coop Zürich Wipkingerbrücke",
+     "lat": 47.39254,
+     "lon": 8.52456,
+     "district": "kreis_10",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/2984223833",
+     "name": "Coop Zürich Letzipark",
+     "lat": 47.38626,
+     "lon": 8.49968,
+     "district": "kreis_9",
+     "rc_per_drop": 29.0
+    },
+    {
+     "id": "osm:node/309683717",
+     "name": "Coop Zürich Rütihof",
+     "lat": 47.41372,
+     "lon": 8.47946,
+     "district": "kreis_10",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/310789178",
+     "name": "Coop Zürich Hohlstrasse",
+     "lat": 47.37708,
+     "lon": 8.52644,
+     "district": "kreis_4",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/311351743",
+     "name": "Coop Zürich Universitätstrasse",
+     "lat": 47.38247,
+     "lon": 8.54799,
+     "district": "kreis_6",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/313026968",
+     "name": "Coop Zürich Lochergut",
+     "lat": 47.37576,
+     "lon": 8.51723,
+     "district": "kreis_4",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/3150789475",
+     "name": "Coop Zürich Schwellistrasse",
+     "lat": 47.42496,
+     "lon": 8.53779,
+     "district": "kreis_11",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/321361788",
+     "name": "Coop Zürich Milchbuck",
+     "lat": 47.39572,
+     "lon": 8.54047,
+     "district": "kreis_6",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/3653968759",
+     "name": "Coop Zürich Hardturm Park",
+     "lat": 47.39111,
+     "lon": 8.50819,
+     "district": "kreis_5",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/39947904",
+     "name": "Coop Bahnhofbrücke 1",
+     "lat": 47.37673,
+     "lon": 8.54216,
+     "district": "kreis_1",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/413334751",
+     "name": "Coop Zürich Schwamendingen",
+     "lat": 47.40478,
+     "lon": 8.57188,
+     "district": "kreis_12",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/4328291097",
+     "name": "Coop Zürich Wollishofen Seestrasse",
+     "lat": 47.34719,
+     "lon": 8.53307,
+     "district": "kreis_2",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/4361991158",
+     "name": "Coop Zürich Rigiplatz",
+     "lat": 47.38382,
+     "lon": 8.54808,
+     "district": "kreis_6",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/4424679510",
+     "name": "Coop Zürich HB",
+     "lat": 47.37783,
+     "lon": 8.53837,
+     "district": "kreis_1",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/4466482789",
+     "name": "Coop Zollstrasse 42",
+     "lat": 47.38069,
+     "lon": 8.53489,
+     "district": "kreis_5",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/470217716",
+     "name": "Coop Zürich Josefstrasse",
+     "lat": 47.38479,
+     "lon": 8.52712,
+     "district": "kreis_5",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/475341549",
+     "name": "Coop Zürich Friesenberg",
+     "lat": 47.36092,
+     "lon": 8.50683,
+     "district": "kreis_3",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/4848816876",
+     "name": "Coop City Zürich St. Annahof Food",
+     "lat": 47.37293,
+     "lon": 8.53771,
+     "district": "kreis_1",
+     "rc_per_drop": 29.0
+    },
+    {
+     "id": "osm:node/4880906388",
+     "name": "Coop Zürich Brotgasse",
+     "lat": 47.36316,
+     "lon": 8.54992,
+     "district": "kreis_8",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/4896104281",
+     "name": "Coop City Zürich Sihlcity",
+     "lat": 47.35747,
+     "lon": 8.52306,
+     "district": "kreis_3",
+     "rc_per_drop": 29.0
+    },
+    {
+     "id": "osm:node/4896104282",
+     "name": "Coop Zürich Suteracher",
+     "lat": 47.38983,
+     "lon": 8.47186,
+     "district": "kreis_9",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/4896104283",
+     "name": "Coop City Wallisellenstrasse 1",
+     "lat": 47.41048,
+     "lon": 8.54674,
+     "district": "kreis_11",
+     "rc_per_drop": 29.0
+    },
+    {
+     "id": "osm:node/4896104284",
+     "name": "Coop Zürich Tiefenbrunnen",
+     "lat": 47.35332,
+     "lon": 8.55898,
+     "district": "kreis_8",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/5280373595",
+     "name": "Coop Zürich Bombach",
+     "lat": 47.40588,
+     "lon": 8.48138,
+     "district": "kreis_10",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/5658634794",
+     "name": "Coop Zürich Bleicherweg",
+     "lat": 47.36778,
+     "lon": 8.53585,
+     "district": "kreis_2",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/6011935004",
+     "name": "Coop Andreasstrasse 5",
+     "lat": 47.41287,
+     "lon": 8.54701,
+     "district": "kreis_11",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/614828024",
+     "name": "Coop Zürich Hirzenbach",
+     "lat": 47.40342,
+     "lon": 8.58936,
+     "district": "kreis_12",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/619528605",
+     "name": "Coop Zürich Triemli",
+     "lat": 47.37028,
+     "lon": 8.49202,
+     "district": "kreis_9",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/6307458232",
+     "name": "Coop Zürich Vulkanstrasse",
+     "lat": 47.39354,
+     "lon": 8.48394,
+     "district": "kreis_9",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/651273252",
+     "name": "Coop Zürich Stauffacher",
+     "lat": 47.37329,
+     "lon": 8.53056,
+     "district": "kreis_4",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/659862626",
+     "name": "Coop Zürich Albisrieden",
+     "lat": 47.37585,
+     "lon": 8.48704,
+     "district": "kreis_9",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/766705800",
+     "name": "Coop Sophie-Taeuber-Strasse 4",
+     "lat": 47.41342,
+     "lon": 8.54058,
+     "district": "kreis_11",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/79977755",
+     "name": "Coop Zürich Wollishofen",
+     "lat": 47.34007,
+     "lon": 8.53055,
+     "district": "kreis_2",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/8541239873",
+     "name": "Coop Pfingstweidstrasse Prime 2",
+     "lat": 47.38745,
+     "lon": 8.51734,
+     "district": "kreis_5",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/926957905",
+     "name": "Coop Zürich Dorflinde",
+     "lat": 47.40757,
+     "lon": 8.54911,
+     "district": "kreis_11",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/970651005",
+     "name": "Coop Zürich Witikon",
+     "lat": 47.3602,
+     "lon": 8.59472,
+     "district": "kreis_7",
+     "rc_per_drop": 19.0
+    }
+   ]
+  },
+  {
+   "id": "R2",
+   "label": "Coop ambient wave (dry food, beverages, near/non-food) → supermarkets",
+   "sector": "retail",
+   "origin_site": "coop_vz_schafisheim",
+   "temp_class": "ambient",
+   "windows": [
+    [
+     8.0,
+     12.0
+    ]
+   ],
+   "service_min": 15,
+   "night_ban": 1,
+   "kg_per_rc": 150,
+   "baseline_vehicle": "truck18_diesel",
+   "customers": [
+    {
+     "id": "osm:node/1027136881",
+     "name": "Coop Zürich Mühlackerstrasse",
+     "lat": 47.42563,
+     "lon": 8.49698,
+     "district": "kreis_11",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/10711459945",
+     "name": "Coop Zürich Birmensdorferstrasse",
+     "lat": 47.36996,
+     "lon": 8.50917,
+     "district": "kreis_3",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/12224169402",
+     "name": "Coop Hofwiesenstrasse 185",
+     "lat": 47.40194,
+     "lon": 8.53452,
+     "district": "kreis_6",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/1365312935",
+     "name": "Coop Zürich Römerhof",
+     "lat": 47.36782,
+     "lon": 8.56081,
+     "district": "kreis_7",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/1584586785",
+     "name": "Coop Zürich Hofwiesenstrasse",
+     "lat": 47.41121,
+     "lon": 8.5446,
+     "district": "kreis_11",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/1756956245",
+     "name": "Coop Zürich Bärengasse",
+     "lat": 47.37029,
+     "lon": 8.53714,
+     "district": "kreis_1",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/1925758931",
+     "name": "Coop Zürich Wiedikon",
+     "lat": 47.37079,
+     "lon": 8.51586,
+     "district": "kreis_3",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/1934829189",
+     "name": "Coop Zürich Gutstrasse",
+     "lat": 47.37375,
+     "lon": 8.50234,
+     "district": "kreis_9",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/2028881218",
+     "name": "Coop Zürich Lindenplatz",
+     "lat": 47.38756,
+     "lon": 8.48547,
+     "district": "kreis_9",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/2264702137",
+     "name": "Coop Zürich Solidapark",
+     "lat": 47.38741,
+     "lon": 8.48892,
+     "district": "kreis_9",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/2323174782",
+     "name": "Coop Zürich Europaallee",
+     "lat": 47.37773,
+     "lon": 8.53472,
+     "district": "kreis_4",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/2335085510",
+     "name": "Coop Zürich Precisa",
+     "lat": 47.41119,
+     "lon": 8.56261,
+     "district": "kreis_12",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/246652001",
+     "name": "Coop Zürich Hönggermarkt",
+     "lat": 47.40253,
+     "lon": 8.49871,
+     "district": "kreis_10",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/2516241931",
+     "name": "Coop Zürich Westlink",
+     "lat": 47.39213,
+     "lon": 8.48982,
+     "district": "kreis_9",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/265776668",
+     "name": "Coop Zürich Fluntern",
+     "lat": 47.37642,
+     "lon": 8.55959,
+     "district": "kreis_7",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/266630559",
+     "name": "Coop Zürich Albisriederplatz",
+     "lat": 47.37772,
+     "lon": 8.51122,
+     "district": "kreis_3",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/267468996",
+     "name": "Coop Zürich Manessehof",
+     "lat": 47.36487,
+     "lon": 8.52101,
+     "district": "kreis_3",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/268603429",
+     "name": "Coop City Bellevue Food",
+     "lat": 47.36736,
+     "lon": 8.54617,
+     "district": "kreis_1",
+     "rc_per_drop": 29.0
+    },
+    {
+     "id": "osm:node/270692983",
+     "name": "Coop Zürich Seefeld",
+     "lat": 47.35794,
+     "lon": 8.55465,
+     "district": "kreis_8",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/271028686",
+     "name": "Coop Zürich Stadelhofen",
+     "lat": 47.36677,
+     "lon": 8.54808,
+     "district": "kreis_1",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/271029581",
+     "name": "Coop Zürich Kreuzplatz",
+     "lat": 47.3643,
+     "lon": 8.55513,
+     "district": "kreis_8",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/2743729939",
+     "name": "Coop Zürich Leimbach",
+     "lat": 47.32618,
+     "lon": 8.51445,
+     "district": "kreis_2",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/276363821",
+     "name": "Coop Zürich Wehntalerstrasse",
+     "lat": 47.41889,
+     "lon": 8.5057,
+     "district": "kreis_11",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/283103824",
+     "name": "Coop Zürich Scheffelstrasse",
+     "lat": 47.39365,
+     "lon": 8.52954,
+     "district": "kreis_10",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/283126967",
+     "name": "Coop Zürich Wipkingerbrücke",
+     "lat": 47.39254,
+     "lon": 8.52456,
+     "district": "kreis_10",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/2984223833",
+     "name": "Coop Zürich Letzipark",
+     "lat": 47.38626,
+     "lon": 8.49968,
+     "district": "kreis_9",
+     "rc_per_drop": 29.0
+    },
+    {
+     "id": "osm:node/309683717",
+     "name": "Coop Zürich Rütihof",
+     "lat": 47.41372,
+     "lon": 8.47946,
+     "district": "kreis_10",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/310789178",
+     "name": "Coop Zürich Hohlstrasse",
+     "lat": 47.37708,
+     "lon": 8.52644,
+     "district": "kreis_4",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/311351743",
+     "name": "Coop Zürich Universitätstrasse",
+     "lat": 47.38247,
+     "lon": 8.54799,
+     "district": "kreis_6",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/313026968",
+     "name": "Coop Zürich Lochergut",
+     "lat": 47.37576,
+     "lon": 8.51723,
+     "district": "kreis_4",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/3150789475",
+     "name": "Coop Zürich Schwellistrasse",
+     "lat": 47.42496,
+     "lon": 8.53779,
+     "district": "kreis_11",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/321361788",
+     "name": "Coop Zürich Milchbuck",
+     "lat": 47.39572,
+     "lon": 8.54047,
+     "district": "kreis_6",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/3653968759",
+     "name": "Coop Zürich Hardturm Park",
+     "lat": 47.39111,
+     "lon": 8.50819,
+     "district": "kreis_5",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/39947904",
+     "name": "Coop Bahnhofbrücke 1",
+     "lat": 47.37673,
+     "lon": 8.54216,
+     "district": "kreis_1",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/413334751",
+     "name": "Coop Zürich Schwamendingen",
+     "lat": 47.40478,
+     "lon": 8.57188,
+     "district": "kreis_12",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/4328291097",
+     "name": "Coop Zürich Wollishofen Seestrasse",
+     "lat": 47.34719,
+     "lon": 8.53307,
+     "district": "kreis_2",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/4361991158",
+     "name": "Coop Zürich Rigiplatz",
+     "lat": 47.38382,
+     "lon": 8.54808,
+     "district": "kreis_6",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/4424679510",
+     "name": "Coop Zürich HB",
+     "lat": 47.37783,
+     "lon": 8.53837,
+     "district": "kreis_1",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/4466482789",
+     "name": "Coop Zollstrasse 42",
+     "lat": 47.38069,
+     "lon": 8.53489,
+     "district": "kreis_5",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/470217716",
+     "name": "Coop Zürich Josefstrasse",
+     "lat": 47.38479,
+     "lon": 8.52712,
+     "district": "kreis_5",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/475341549",
+     "name": "Coop Zürich Friesenberg",
+     "lat": 47.36092,
+     "lon": 8.50683,
+     "district": "kreis_3",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/4848816876",
+     "name": "Coop City Zürich St. Annahof Food",
+     "lat": 47.37293,
+     "lon": 8.53771,
+     "district": "kreis_1",
+     "rc_per_drop": 29.0
+    },
+    {
+     "id": "osm:node/4880906388",
+     "name": "Coop Zürich Brotgasse",
+     "lat": 47.36316,
+     "lon": 8.54992,
+     "district": "kreis_8",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/4896104281",
+     "name": "Coop City Zürich Sihlcity",
+     "lat": 47.35747,
+     "lon": 8.52306,
+     "district": "kreis_3",
+     "rc_per_drop": 29.0
+    },
+    {
+     "id": "osm:node/4896104282",
+     "name": "Coop Zürich Suteracher",
+     "lat": 47.38983,
+     "lon": 8.47186,
+     "district": "kreis_9",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/4896104283",
+     "name": "Coop City Wallisellenstrasse 1",
+     "lat": 47.41048,
+     "lon": 8.54674,
+     "district": "kreis_11",
+     "rc_per_drop": 29.0
+    },
+    {
+     "id": "osm:node/4896104284",
+     "name": "Coop Zürich Tiefenbrunnen",
+     "lat": 47.35332,
+     "lon": 8.55898,
+     "district": "kreis_8",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/5280373595",
+     "name": "Coop Zürich Bombach",
+     "lat": 47.40588,
+     "lon": 8.48138,
+     "district": "kreis_10",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/5658634794",
+     "name": "Coop Zürich Bleicherweg",
+     "lat": 47.36778,
+     "lon": 8.53585,
+     "district": "kreis_2",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/6011935004",
+     "name": "Coop Andreasstrasse 5",
+     "lat": 47.41287,
+     "lon": 8.54701,
+     "district": "kreis_11",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/614828024",
+     "name": "Coop Zürich Hirzenbach",
+     "lat": 47.40342,
+     "lon": 8.58936,
+     "district": "kreis_12",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/619528605",
+     "name": "Coop Zürich Triemli",
+     "lat": 47.37028,
+     "lon": 8.49202,
+     "district": "kreis_9",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/6307458232",
+     "name": "Coop Zürich Vulkanstrasse",
+     "lat": 47.39354,
+     "lon": 8.48394,
+     "district": "kreis_9",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/651273252",
+     "name": "Coop Zürich Stauffacher",
+     "lat": 47.37329,
+     "lon": 8.53056,
+     "district": "kreis_4",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/659862626",
+     "name": "Coop Zürich Albisrieden",
+     "lat": 47.37585,
+     "lon": 8.48704,
+     "district": "kreis_9",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/766705800",
+     "name": "Coop Sophie-Taeuber-Strasse 4",
+     "lat": 47.41342,
+     "lon": 8.54058,
+     "district": "kreis_11",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/79977755",
+     "name": "Coop Zürich Wollishofen",
+     "lat": 47.34007,
+     "lon": 8.53055,
+     "district": "kreis_2",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/8541239873",
+     "name": "Coop Pfingstweidstrasse Prime 2",
+     "lat": 47.38745,
+     "lon": 8.51734,
+     "district": "kreis_5",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/926957905",
+     "name": "Coop Zürich Dorflinde",
+     "lat": 47.40757,
+     "lon": 8.54911,
+     "district": "kreis_11",
+     "rc_per_drop": 19.0
+    },
+    {
+     "id": "osm:node/970651005",
+     "name": "Coop Zürich Witikon",
+     "lat": 47.3602,
+     "lon": 8.59472,
+     "district": "kreis_7",
+     "rc_per_drop": 19.0
+    }
+   ]
+  },
+  {
+   "id": "R3",
+   "label": "Coop Pronto / Coop to go (mixed, chilled) → convenience shops",
+   "sector": "retail",
+   "origin_site": "coop_vz_schafisheim",
+   "temp_class": "chilled_2_8",
+   "windows": [
+    [
+     5.0,
+     9.0
+    ]
+   ],
+   "service_min": 8,
+   "night_ban": 1,
+   "kg_per_rc": 100,
+   "baseline_vehicle": "truck18_diesel",
+   "customers": [
+    {
+     "id": "osm:node/11965365870",
+     "name": "Coop Pronto Zürich Wehntalerstrasse",
+     "lat": 47.41326,
+     "lon": 8.52085,
+     "district": "kreis_11",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/12384142186",
+     "name": "Coop Leutschenbachstrasse",
+     "lat": 47.41681,
+     "lon": 8.55638,
+     "district": "kreis_11",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/12754794883",
+     "name": "COOP Militärstrasse 106",
+     "lat": 47.37916,
+     "lon": 8.52889,
+     "district": "kreis_4",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/1354628908",
+     "name": "Coop Pronto Zürich Löwenstrasse",
+     "lat": 47.37335,
+     "lon": 8.53448,
+     "district": "kreis_1",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/2031513577",
+     "name": "Coop Pronto Zürich Leutschenbach",
+     "lat": 47.41402,
+     "lon": 8.55149,
+     "district": "kreis_11",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/2096667626",
+     "name": "Coop Pronto Zürich Altstetten Kiss",
+     "lat": 47.38471,
+     "lon": 8.49572,
+     "district": "kreis_9",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/2465654115",
+     "name": "Coop Pronto Zürich Stauffacher",
+     "lat": 47.37344,
+     "lon": 8.52844,
+     "district": "kreis_4",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/266630657",
+     "name": "Coop Pronto Zürich Altstetten am Bahnhof",
+     "lat": 47.39098,
+     "lon": 8.48926,
+     "district": "kreis_9",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/267345511",
+     "name": "Coop to go Zürich Maagplatz",
+     "lat": 47.38581,
+     "lon": 8.51657,
+     "district": "kreis_5",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/301815493",
+     "name": "Coop Pronto Zürich Wiedikon am Bahnhof",
+     "lat": 47.37136,
+     "lon": 8.52494,
+     "district": "kreis_4",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/310133199",
+     "name": "Coop Pronto Zürich Seebach",
+     "lat": 47.42144,
+     "lon": 8.54969,
+     "district": "kreis_11",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/311977387",
+     "name": "Coop Pronto Zürich Höngg",
+     "lat": 47.39959,
+     "lon": 8.49721,
+     "district": "kreis_10",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/313212818",
+     "name": "Coop Pronto Zürich Langstrasse",
+     "lat": 47.37449,
+     "lon": 8.52404,
+     "district": "kreis_4",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/3203327406",
+     "name": "Coop Pronto Zürich Altstetten Micafil",
+     "lat": 47.39327,
+     "lon": 8.47431,
+     "district": "kreis_9",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/321346584",
+     "name": "Coop Zürich ETH Hönggerberg",
+     "lat": 47.40836,
+     "lon": 8.50792,
+     "district": "kreis_10",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/321361577",
+     "name": "Coop Pronto Zürich Schaffhauserplatz",
+     "lat": 47.39224,
+     "lon": 8.53813,
+     "district": "kreis_6",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/3509246794",
+     "name": "Coop Pronto Zürich Enge am Bahnhof",
+     "lat": 47.36447,
+     "lon": 8.53216,
+     "district": "kreis_2",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/4424654351",
+     "name": "Coop to go Zürich HB",
+     "lat": 47.37888,
+     "lon": 8.53956,
+     "district": "kreis_1",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/4512105584",
+     "name": "Coop to go Zürich Oerlikon Bahnhof",
+     "lat": 47.41282,
+     "lon": 8.54563,
+     "district": "kreis_11",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/4827130158",
+     "name": "Coop Zürich Enge Bahnhof",
+     "lat": 47.36447,
+     "lon": 8.53101,
+     "district": "kreis_2",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/4833061624",
+     "name": "Coop to go Zürich Stadelhofen",
+     "lat": 47.36651,
+     "lon": 8.54884,
+     "district": "kreis_1",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/4845976790",
+     "name": "Coop to go Zürich Letzipark",
+     "lat": 47.38663,
+     "lon": 8.49843,
+     "district": "kreis_9",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/4845976792",
+     "name": "Coop to go Zürich Stauffacher",
+     "lat": 47.37347,
+     "lon": 8.53018,
+     "district": "kreis_4",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/4847512312",
+     "name": "Coop to go Zürich Langstrasse",
+     "lat": 47.38272,
+     "lon": 8.52976,
+     "district": "kreis_5",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/4847777856",
+     "name": "Coop Pronto Zürich Letzipark",
+     "lat": 47.38769,
+     "lon": 8.49867,
+     "district": "kreis_9",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/6327614725",
+     "name": "Coop Zürich ETH Fusion",
+     "lat": 47.40779,
+     "lon": 8.50772,
+     "district": "kreis_10",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/660138919",
+     "name": "Coop Pronto Zürich Stettbach",
+     "lat": 47.39727,
+     "lon": 8.59631,
+     "district": "kreis_12",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/7506040480",
+     "name": "Coop to go Zürich St. Annahof",
+     "lat": 47.37298,
+     "lon": 8.5371,
+     "district": "kreis_1",
+     "rc_per_drop": 4.0
+    },
+    {
+     "id": "osm:node/831887528",
+     "name": "Coop Pronto Zürich Klusplatz",
+     "lat": 47.36399,
+     "lon": 8.56708,
+     "district": "kreis_7",
+     "rc_per_drop": 4.0
+    }
+   ]
+  }
+ ]
+}

@@ -8,6 +8,7 @@ demand of selected shippers into PyVRP stops (one stop per customer and delivery
 from __future__ import annotations
 
 import json
+import math
 import random
 import sqlite3
 from pathlib import Path
@@ -214,3 +215,127 @@ def portfolio(I, con: sqlite3.Connection, lastmile_cost_chf: float | None = None
             "chain_parts_chf_day": {"handling": handling, "hub_space": hub_space, "lastmile": lastmile},
             "lastmile_source": "pyvrp" if lastmile_cost_chf is not None else "analytic",
             "mainhaul_max_per_eup": (road_total - chain) / q}
+
+
+# ------------------------------------------------------------------ where should goods arrive? (hub choice)
+
+def city_hubs(con: sqlite3.Connection) -> list[dict]:
+    """CST city-distribution hubs (from the federal sectoral plan via switzerland.json)."""
+    rows = con.execute("SELECT id, label, lat, lon, attrs_json FROM node WHERE kind='distribution_hub' ORDER BY id").fetchall()
+    return [{"id": r["id"], "name": r["label"], "lat": r["lat"], "lon": r["lon"], **json.loads(r["attrs_json"] or "{}")} for r in rows]
+
+
+def hub_options(I, con: sqlite3.Connection, case_id: str, fleet_ids: dict[str, int], *, runtime_s: float = 8.0,
+                hub_ids: list[str] | None = None, seed: int = 1) -> dict:
+    """Last-mile cost from each candidate hub alone, and from hub sets solved as one multi-depot VRP."""
+    hubs = [h for h in city_hubs(con) if not hub_ids or h["id"] in hub_ids]
+    ship = [r[0] for r in con.execute("SELECT id FROM shipper WHERE case_id=?", (case_id,))]
+    _, stops = routing_instance(con, ship)
+    fleet = routing.fleet_from_inputs(I, fleet_ids, shift=(4.0, 16.0), max_shift_h=9.0)
+    q = sum(s.eup for s in stops)
+    places = {h["id"]: routing.Place(h["id"], h["name"], h["lat"], h["lon"]) for h in hubs}
+
+    def summarise(res: routing.RoutingResult, label: str, ids: list[str]) -> dict:
+        assign = {sid: r["depot_id"] for r in res.routes for sid in r["stops"]}
+        return {"label": label, "hubs": ids, "feasible": res.feasible, "cost_chf": res.cost_chf, "cost_per_eup": res.cost_chf / q,
+                "distance_km": res.distance_km, "co2_kg": sum(r["co2_kg"] for r in res.routes), "routes": len(res.routes),
+                "unserved": len(res.unserved), "per_hub": routing.per_depot(res), "assignment": assign,
+                "route_list": res.routes}
+
+    single = []
+    for h in hubs:
+        res = routing.solve(places[h["id"]], stops, fleet, runtime_s=runtime_s, seed=seed)
+        single.append(summarise(res, h["name"], [h["id"]]))
+    single.sort(key=lambda x: (not x["feasible"], x["cost_chf"]))
+    combos = []
+    first = [h["id"] for h in hubs if h.get("stage") == "first_section"]
+    for label, ids in (("First-section hubs together", first), ("All candidate hubs together", [h["id"] for h in hubs])):
+        if len(ids) > 1 and (not combos or ids != combos[-1]["hubs"]):
+            res = routing.solve([places[i] for i in ids], stops, fleet, runtime_s=runtime_s * 1.5, seed=seed)
+            combos.append(summarise(res, label, ids))
+    best = min(single + combos, key=lambda x: (not x["feasible"], x["cost_chf"]))
+    return {"case_id": case_id, "eup_per_day": q, "stops": len(stops), "hubs": hubs, "single": single, "combined": combos,
+            "best": best["label"], "fleet": fleet_ids, "runtime_s": runtime_s,
+            "note": "Distances: straight line × 1.3 at urban speeds; each hub has the same fleet available."}
+
+
+
+# ------------------------------------------------------------------ micro-hubs (two-echelon city logistics)
+
+FEEDER_VEHICLE = "truck18_bev"
+
+
+def traffic_speeds(hour: float) -> dict[str, float]:
+    """Vehicle-class speeds at a clock hour: motor vehicles follow the TomTom profile, bikes don't."""
+    f = assumptions.traffic_kmh(hour) / assumptions.TRAFFIC_ALLDAY_KMH
+    return {"van35": 22.0 * f, "truck18": 20.0 * f, "semi40": 18.0 * f, "cargobike": 14.0}
+
+
+def microhubs(I, con: sqlite3.Connection, case_id: str, cst_hub: str, hubs: list[dict], *,
+              direct_fleet: dict[str, int] | None = None, hour: float = 6.0, runtime_s: float = 10.0, seed: int = 1) -> dict:
+    """CST city hub -> (e-truck feeder) -> user-placed micro-hubs -> small vehicles -> customers.
+
+    Costs: feeder trips (night, free flow), micro-hub space + one extra handling step per pallet,
+    and the small-vehicle routes (PyVRP, multi-depot, per-hub fleets, hour-of-day traffic).
+    Compared with serving everything directly from the CST hub with the case's default fleet.
+    """
+    from cst import cases, model
+    hub_row = con.execute("SELECT id, label, lat, lon FROM node WHERE id=?", (cst_hub,)).fetchone()
+    if hub_row is None:
+        raise ValueError(f"unknown CST hub {cst_hub}")
+    P = I.params
+    ship = [r[0] for r in con.execute("SELECT id FROM shipper WHERE case_id=?", (case_id,))]
+    _, stops = routing_instance(con, ship)
+    q = sum(s.eup for s in stops)
+    speeds = traffic_speeds(hour)
+    shift = (4.0, 16.0)
+    cst = routing.Place(hub_row["id"], hub_row["label"], hub_row["lat"], hub_row["lon"])
+    mh_places = [routing.Place(h["id"], h.get("name") or h["id"], float(h["lat"]), float(h["lon"])) for h in hubs]
+    fleet_by = {p.id: routing.fleet_from_inputs(I, h.get("fleet") or {"cargobike_bev": 10, "van35_bev": 6}, shift=shift,
+                                                 max_shift_h=9.0, speed_kmh=speeds)
+                for p, h in zip(mh_places, hubs)}
+    depots = list(mh_places)
+    if direct_fleet:
+        depots.append(cst)
+        fleet_by[cst.id] = routing.fleet_from_inputs(I, direct_fleet, shift=shift, max_shift_h=9.0, speed_kmh=speeds)
+    res = routing.solve(depots, stops, [], fleet_by_depot=fleet_by, runtime_s=runtime_s, seed=seed)
+    per = routing.per_depot(res)
+
+    # echelon 1: night feeder trips CST hub -> micro-hub (free flow), e-truck 18 t at 90 % fill
+    truck = I.vehicles[FEEDER_VEHICLE]
+    cap = truck["capacity_eup"] * 0.9
+    load_min = P["route.load_min_per_tour"] * 2                     # load at CST hub + unload at micro-hub
+    ech1 = []
+    for p in mh_places:
+        eup = per.get(p.id, {}).get("eup", 0.0)
+        trips = math.ceil(eup / cap) if eup > 0 else 0
+        km = 2 * routing.haversine_km(cst, p) * 1.3 * trips
+        h = km / 34.0 + trips * load_min / 60
+        ech1.append({"microhub": p.id, "name": p.name, "eup": eup, "feeder_trips": trips, "feeder_km": km,
+                     "feeder_cost_chf": km * truck["var_chf_per_km"] + h * truck["fix_chf_per_h"],
+                     "path": [[cst.lon, cst.lat], [p.lon, p.lat]]})
+    # micro-hub space and the extra handling step
+    level = P["handling.cost_level"]
+    c_step = model.handling_per_step(I, level, False)
+    rent = sum(max(100.0, P["hub.m2_per_daily_eup"] * e["eup"]) * P["hub.rent_chf_m2_year"] / P["demand.operating_days_year"]
+               for e in ech1 if e["eup"] > 0)
+    handling = c_step * sum(e["eup"] for e in ech1)
+    total = res.cost_chf + sum(e["feeder_cost_chf"] for e in ech1) + rent + handling
+
+    # baseline: everything straight from the CST hub with the case's default fleet, same traffic
+    base_fleet = routing.fleet_from_inputs(I, cases.default_fleet(case_id), shift=shift, max_shift_h=9.0, speed_kmh=speeds)
+    base = routing.solve(cst, stops, base_fleet, runtime_s=runtime_s, seed=seed)
+    assign = {sid: r["depot_id"] for r in res.routes for sid in r["stops"]}
+    return {
+        "case_id": case_id, "cst_hub": {"id": cst.id, "name": cst.name, "lat": cst.lat, "lon": cst.lon},
+        "hour": hour, "traffic_kmh": assumptions.traffic_kmh(hour), "traffic_factor": speeds["van35"] / 22.0,
+        "eup_per_day": q, "stops": len(stops), "feasible": res.feasible, "unserved": res.unserved,
+        "echelon1": ech1,
+        "echelon2": {"routes": res.routes, "per_hub": per, "cost_chf": res.cost_chf, "distance_km": res.distance_km,
+                     "co2_kg": sum(r["co2_kg"] for r in res.routes)},
+        "microhub_rent_chf_day": rent, "extra_handling_chf_day": handling,
+        "total_cost_chf_day": total, "cost_per_eup": total / q if q else None, "assignment": assign,
+        "baseline": {"label": f"{cst.name} only", "cost_chf_day": base.cost_chf, "cost_per_eup": base.cost_chf / q if q else None,
+                     "distance_km": base.distance_km, "co2_kg": sum(r["co2_kg"] for r in base.routes), "feasible": base.feasible},
+        "note": "Feeder trips at night (free flow). Distances straight line × 1.3; speeds from the TomTom Zurich hour profile.",
+    }
