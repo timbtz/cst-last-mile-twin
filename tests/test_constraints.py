@@ -20,3 +20,17 @@ def test_constraints_endpoint_and_table():
     assert set(res["counts"]) <= {"hard", "parameter", "accounting", "not_yet"}
     rows = TestClient(app).get("/api/data/constraint_rule").json()
     assert {r["id"] for r in rows} == set(constraints.BY_ID)
+
+
+def test_vehicle_matrix_rules():
+    I = model.load_inputs(db.connect())
+    m = constraints.vehicle_matrix(I, {"demand.kg_per_eup": 250})
+    rows = {r["id"]: r for r in m["vehicles"]}
+    assert rows["truck18_diesel"]["cells"]["night_ban"]["status"] == "conditional"
+    assert rows["van35_bev"]["cells"]["night_ban"]["status"] == "exempt"
+    assert rows["cargobike_bev"]["cells"]["city_access"]["status"] == "exempt"
+    assert "0.5 EUP" in rows["cargobike_bev"]["cells"]["capacity"]["text"]
+    assert rows["truck18_bev"]["cells"]["lsva"]["status"] == "exempt"
+    for r in m["vehicles"]:
+        for c in r["cells"].values():
+            assert c["constraint"] is None or c["constraint"] in constraints.BY_ID

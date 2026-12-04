@@ -359,6 +359,13 @@ def list_constraints():
                        "accounting": "a counting rule we follow", "not_yet": "documented, not modelled yet"}}
 
 
+@app.get("/api/vehicles/constraints")
+def vehicle_constraints(kg_per_eup: float | None = None):
+    """Vehicle × constraint matrix (capacity at the given pallet weight, bans, access, licence, limits, rates)."""
+    _, I = state()
+    return constraints.vehicle_matrix(I, {"demand.kg_per_eup": kg_per_eup} if kg_per_eup else None)
+
+
 @app.post("/api/rebuild")
 def rebuild():
     """Re-run the CSV -> SQLite ingestion (e.g. after updating assumptions)."""

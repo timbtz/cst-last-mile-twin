@@ -314,3 +314,16 @@
 .constraint__meta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 4px; }
 .constraint__ref { font: 12px var(--mono); color: var(--muted); background: var(--surface-2); border-radius: 5px; padding: 1px 6px; }
 @media (max-width: 700px) { .constraint__head .tag { margin-left: 0; } }
+
+/* ───────────── vehicle × constraint matrix ───────────── */
+.vehicle-matrix-panel .tabs { margin: 4px 0 12px; }
+.tbl.vm { min-width: 980px; }
+.vm__veh { white-space: normal; min-width: 120px; font-size: 12px; }
+.vm__cell { font-size: 12.5px; vertical-align: top; line-height: 1.4; }
+.vm__mark { font-family: var(--mono); }
+.vm--applies .vm__mark { color: var(--text); }
+.vm--exempt .vm__mark { color: var(--accent); }
+.vm--exempt { color: var(--muted); }
+.vm--conditional .vm__mark { color: var(--o-derived); }
+.vm--na { color: var(--faint); }
+.vm__flag { display: block; font: 11px var(--mono); color: var(--o-assumption); }

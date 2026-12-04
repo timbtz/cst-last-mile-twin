@@ -64,6 +64,47 @@ export async function initConstraints(root) {
   render();
 }
 
+// ------------- vehicle × constraint matrix (GET /api/vehicles/constraints?kg_per_eup=)
+const STATUS = { applies: '●', exempt: '○', conditional: '◐', 'n/a': '—' };
+const WEIGHTS = [['Pharma totes', 180], ['Bakery', 250], ['Retail', 300], ['Fruit & veg', 550]];
+
+export async function initVehicleMatrix(root) {
+  const host = $('[data-vm-table]', root), wbar = $('[data-vm-weights]', root), tag = $('[data-vm-tag]', root);
+  if (!host) return;
+  let kg = 250;
+  const btns = WEIGHTS.map(([label, w]) => {
+    const b = html('button', { type: 'button', role: 'tab', 'aria-selected': String(w === kg), text: `${label} · ${w} kg/EUP` }, wbar);
+    b.addEventListener('click', () => { kg = w; btns.forEach((x, i) => x.setAttribute('aria-selected', String(WEIGHTS[i][1] === kg))); load(); });
+    return b;
+  });
+  async function load() {
+    let m;
+    try { m = await get(`/api/vehicles/constraints?kg_per_eup=${kg}`); }
+    catch (e) { tag.textContent = 'unavailable'; clear(host); html('div', { class: 'empty', text: 'Vehicle constraints endpoint not available.' }, host); return; }
+    clear(host);
+    const t = html('table', { class: 'tbl vm' }, host);
+    const hr = html('tr', {}, html('thead', {}, t));
+    html('th', { text: 'Rule' }, hr);
+    for (const v of m.vehicles) html('th', { class: 'vm__veh', text: v.label }, hr);
+    const tb = html('tbody', {}, t);
+    for (const rule of m.rules) {
+      const tr = html('tr', {}, tb);
+      html('td', { class: 'lbl', text: rule.label }, tr);
+      for (const v of m.vehicles) {
+        const c = v.cells[rule.id];
+        const b = BADGE[c.modelled] || BADGE.accounting;
+        const td = html('td', { class: `vm__cell vm--${c.status.replace('/', '')}`, title: `${c.status} · ${b.text}` }, tr);
+        html('span', { class: 'vm__mark', text: STATUS[c.status] || '' }, td);
+        html('span', { class: 'vm__text', text: ` ${c.text}` }, td);
+        if (c.modelled === 'not_yet' && c.status !== 'exempt') html('span', { class: 'vm__flag', text: ' not modelled yet' }, td);
+      }
+    }
+    html('p', { class: 'note', text: '● applies · ○ exempt · ◐ conditional (e.g. fresh food is exempt from the night ban; chilled goods need a refrigerated body).' }, host);
+    tag.textContent = `${kg} kg/EUP`;
+  }
+  load();
+}
+
 function escapeHtml(s) {
   return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 }

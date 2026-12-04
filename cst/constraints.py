@@ -178,3 +178,80 @@ C = [
 
 BY_ID = {c["id"]: c for c in C}
 assert len(BY_ID) == len(C), "duplicate constraint ids"
+
+
+# ---------------------------------------------------------------- per-vehicle view
+
+C += [
+    dict(id="driving_licence", category="vehicle", title="Driving licence by vehicle",
+         statement="Vans up to 3.5 t (e-vans up to 4.25 t) on a category B licence; trucks need C/CE; heavy cargo e-bikes need a plate and category M.",
+         value="B / C / CE / M", source=Z, modelled="accounting",
+         how="Shown per vehicle; staffing assumes drivers with the right licence (wage in the vehicle rates).", refs=[]),
+    dict(id="lsva", category="vehicle", title="Heavy-vehicle fee (LSVA)",
+         statement="Diesel trucks over 3.5 t pay the distance-related heavy-vehicle fee (Euro VI 2.39 Rp per tonne-km); e-trucks are exempt until 2030.",
+         value="2.39 Rp/tkm diesel", source=Z, modelled="not_yet",
+         how="Not added separately: we assume the ASTAG full-cost rates already include it; road pricing is a slider.",
+         refs=["road.price_factor"]),
+]
+BY_ID = {c["id"]: c for c in C}
+
+VEHICLE_RULES = ["capacity", "night_ban", "sunday_ban", "city_access", "licence", "speed", "shift", "chilled",
+                 "bike_limits", "lsva", "co2", "rates"]
+RULE_LABELS = {
+    "capacity": "Pallets per trip (floor / payload)", "night_ban": "Night ban 22–05", "sunday_ban": "Sunday ban",
+    "city_access": "City access (old town 05:00, Kreis 4 05:30)", "licence": "Licence", "speed": "City speed",
+    "shift": "Driver shift", "chilled": "Chilled goods (2–8 °C)", "bike_limits": "Cargo-bike limits (450 kg, 1.00 m)",
+    "lsva": "Heavy-vehicle fee (LSVA)", "co2": "CO₂e per km", "rates": "Cost rates (incl. driver)",
+}
+
+
+def _hhmm(h: float) -> str:
+    return f"{int(h):02d}:{int(round(h % 1 * 60)):02d}"
+
+
+def _cell(status: str, text: str, modelled: str, constraint: str | None = None) -> dict:
+    """status: applies | exempt | conditional | n/a ; modelled: hard | parameter | accounting | not_yet."""
+    return {"status": status, "text": text, "modelled": modelled, "constraint": constraint}
+
+
+def vehicle_matrix(I, params: dict | None = None) -> dict:
+    """Which constraint applies to which vehicle, with the values the model uses."""
+    P = {**I.params, **(params or {})}
+    kg = P["demand.kg_per_eup"]
+    rows = []
+    for vid, v in I.vehicles.items():
+        cls, heavy, bev = v["vehicle_class"], bool(v["heavy_vehicle"]), v["powertrain"] == "bev"
+        bike = cls == "cargobike"
+        cap = min(v["capacity_eup"], (2 * 1000 * v["payload_t"] // kg) / 2)
+        cells = {
+            "capacity": (_cell("applies", f"{cap:g} EUP at {kg:.0f} kg/EUP (floor {v['capacity_eup']:g}, payload {v['payload_t']:g} t)"
+                               + (" — one roll container per trip" if bike else ""), "hard", "vehicle_capacity") if cap >= 0.5 else
+                         _cell("applies", f"Cannot carry this load: one roll container weighs {kg / 2:.0f} kg, payload is "
+                                          f"{v['payload_t'] * 1000:.0f} kg", "hard", "vehicle_capacity")),
+            "night_ban": (_cell("conditional", "Applies; fresh food exempt (VRV 91a g)", "parameter", "night_ban") if heavy
+                          else _cell("exempt", "≤ 3.5 t: may drive at night", "hard", "night_ban")),
+            "sunday_ban": (_cell("applies", "No Sunday driving", "not_yet", "sunday_ban") if heavy
+                           else _cell("exempt", "≤ 3.5 t", "not_yet", "sunday_ban")),
+            "city_access": (_cell("exempt", "Bikes may enter pedestrian zones / cycle lanes", "hard", "old_town_access") if bike
+                            else _cell("applies", f"No delivery before {_hhmm(P['city.motor_access_h'])}", "hard", "old_town_access")),
+            "licence": _cell("applies", "none (light) / M + plate (heavy)" if bike else ("B (e-van up to 4.25 t)" if cls == "van35" else
+                                                                                       "C" if cls == "truck18" else "CE"),
+                             "accounting", "driving_licence"),
+            "speed": (_cell("applies", f"{P['route.speed_bike_kmh']:g} km/h, no congestion on cycle lanes", "parameter", "traffic") if bike
+                      else _cell("applies", f"{P['route.speed_city_kmh']:g} km/h (17–34 by hour of day)", "parameter", "traffic")),
+            "shift": _cell("applies", "Rider shift ≤ 9 h (GAV wage)" if bike else "≤ 9 h per route; +10 % time 23–06", "hard", "driver_shift"),
+            "chilled": (_cell("conditional", "Passive insulated box only (not modelled)", "not_yet", "chilled_reefer") if bike
+                        else _cell("conditional", "Refrigerated body +20 % rate; required for 2–8 °C produce", "hard", "chilled_reefer")),
+            "bike_limits": (_cell("applies", "≤ 450 kg gross, ≤ 1.00 m wide → ~165 kg payload", "hard", "cargo_bike_law") if bike
+                            else _cell("n/a", "", "accounting")),
+            "lsva": (_cell("applies", "2.39 Rp per tonne-km (assumed in rates)", "not_yet", "lsva") if heavy and not bev else
+                     _cell("exempt", "e-truck exempt until 2030" if heavy else "≤ 3.5 t: no LSVA", "not_yet", "lsva")),
+            "co2": _cell("applies", f"{(I.emission_factors.get(vid) or 0):.3f} kg/km (life cycle)", "hard", None),
+            "rates": _cell("applies", f"CHF {v['var_chf_per_km']:.2f}/km + {v['fix_chf_per_h']:.2f}/h", "hard", None),
+        }
+        rows.append({"id": vid, "label": v["label"], "class": cls, "powertrain": v["powertrain"], "heavy": heavy,
+                     "origin": v["origin"], "cells": cells})
+    order = {"cargobike": 0, "van35": 1, "truck18": 2, "semi40": 3}
+    rows.sort(key=lambda r: (order.get(r["class"], 9), r["powertrain"] != "bev"))
+    return {"rules": [{"id": k, "label": RULE_LABELS[k]} for k in VEHICLE_RULES], "vehicles": rows,
+            "kg_per_eup": kg, "note": "Status: applies / exempt / conditional; the badge says whether the model enforces it."}
