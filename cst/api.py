@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from cst import assumptions, db, model, network, routing, scenario
+from cst import assumptions, cases, db, model, network, routing, scenario
 from cst.equations import REGISTRY
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -28,7 +28,7 @@ _con: sqlite3.Connection | None = None
 _inputs: model.Inputs | None = None
 
 DATA_TABLES = ["parameter", "vehicle_type", "surcharge", "hub_rent", "hub_reference_build", "handling_cost_component",
-               "handling_rate", "emission_factor", "regulation", "source", "equation", "node", "edge", "shipper", "demand",
+               "handling_rate", "emission_factor", "regulation", "source", "equation", "node", "edge", "shipper", "demand", "upstream_flow",
                "scenario", "scenario_modifier", "ingest_log"]
 
 
@@ -189,19 +189,29 @@ def network_whatif(req: NetworkRequest):
     return out
 
 
-def _zurich_ready(con) -> None:
-    if not con.execute("SELECT COUNT(*) FROM demand").fetchone()[0]:
-        raise HTTPException(503, "Zurich scenario not built yet (needs web/data/geo/zurich.json, then POST /api/rebuild)")
+def _case_shippers(con, case_id: str) -> list[str]:
+    ids = [r[0] for r in con.execute("SELECT id FROM shipper WHERE case_id=? ORDER BY id", (case_id,))]
+    if not ids:
+        raise HTTPException(404 if case_id != "zurich" else 503,
+                            f"case {case_id!r} not loaded (needs its data file under web/data/, then POST /api/rebuild)")
+    return ids
 
 
-@app.get("/api/scenario/zurich")
-def scenario_zurich():
+@app.get("/api/cases")
+def list_cases():
     con, _ = state()
-    _zurich_ready(con)
-    summ = scenario.summary(con)
+    return cases.list_cases(con)
+
+
+@app.get("/api/scenario/{case_id}")
+def scenario_case(case_id: str):
+    con, _ = state()
+    ids = _case_shippers(con, case_id)
+    summ = scenario.summary(con, case_id)
     custs = {}
-    for r in con.execute("""SELECT n.id, n.label, n.lat, n.lon, n.attrs_json, d.shipper_id FROM demand d
-                            JOIN node n ON n.id = d.customer_node"""):
+    q = f"""SELECT n.id, n.label, n.lat, n.lon, n.attrs_json, d.shipper_id FROM demand d JOIN node n ON n.id = d.customer_node
+            WHERE d.shipper_id IN ({','.join('?' * len(ids))})"""
+    for r in con.execute(q, ids):
         c = custs.setdefault(r["id"], {"id": r["id"], "name": r["label"], "lat": r["lat"], "lon": r["lon"],
                                        "district": json.loads(r["attrs_json"]).get("district"), "shippers": []})
         if r["shipper_id"] not in c["shippers"]:
@@ -209,35 +219,39 @@ def scenario_zurich():
     hub = dict(con.execute("SELECT id, label AS name, lat, lon FROM node WHERE id=?", (scenario.DIST_HUB,)).fetchone())
     for r in summ["shippers"]:                       # numeric hours for the UI ("04:30" -> 4.5)
         r["w0"], r["w1"] = scenario._h(r["w0"]), scenario._h(r["w1"])
-    return {**summ, "customers": list(custs.values()), "hub": hub,
-            "data_label": "customer locations: OpenStreetMap; volumes, windows: assumptions (docs/research/pharma-vaccine-scenario.md)"}
+    flows = [dict(r) for r in con.execute("""SELECT f.*, a.label AS from_name, a.lat AS from_lat, a.lon AS from_lon,
+                                              b.label AS to_name, b.lat AS to_lat, b.lon AS to_lon FROM upstream_flow f
+                                              JOIN node a ON a.id = f.from_node JOIN node b ON b.id = f.to_node WHERE f.case_id=?""", (case_id,))]
+    return {**summ, "case_id": case_id, "customers": list(custs.values()), "hub": hub, "upstream_flows": flows,
+            "data_label": "customer locations: OpenStreetMap / store locators; volumes, windows: assumptions (see docs/research)"}
 
 
 class ZurichRouteRequest(BaseModel):
     fleet: dict[str, int] = Field(default_factory=lambda: {"van35_bev": 60, "van35_bev:reefer": 30, "cargobike_bev": 40})
-    shippers: list[str] = Field(default_factory=lambda: ["P1", "V1", "B1", "F1"])
+    shippers: list[str] | None = None                 # None = every shipper of the case
     runtime_s: float = Field(20.0, ge=1, le=90)
     seed: int = 1
     bundle: bool = True
 
 
-@app.post("/api/scenario/zurich/route")
-def scenario_zurich_route(req: ZurichRouteRequest):
-    """Bundled PyVRP last mile for the whole Zurich scenario + portfolio economics. Cached on disk."""
+@app.post("/api/scenario/{case_id}/route")
+def scenario_case_route(case_id: str, req: ZurichRouteRequest):
+    """Bundled PyVRP last mile for a whole case + portfolio economics. Cached on disk."""
     con, I = state()
-    _zurich_ready(con)
-    n_demand = con.execute("SELECT COUNT(*) FROM demand").fetchone()[0]
-    key = hashlib.sha256(json.dumps([req.model_dump(), n_demand, sorted(I.params.items())], sort_keys=True, default=str)
-                         .encode()).hexdigest()[:16]
-    cache = RUNS / f"zurich_{key}.json"
+    all_ids = _case_shippers(con, case_id)
+    ship = [s for s in (req.shippers or all_ids) if s in all_ids] or all_ids
+    n_demand = con.execute(f"SELECT COUNT(*) FROM demand WHERE shipper_id IN ({','.join('?' * len(ship))})", ship).fetchone()[0]
+    key = hashlib.sha256(json.dumps([case_id, req.model_dump(), ship, n_demand, sorted(I.params.items())], sort_keys=True,
+                                    default=str).encode()).hexdigest()[:16]
+    cache = RUNS / f"{case_id.replace('/', '_')}_{key}.json"
     if cache.exists():
         return {**json.loads(cache.read_text()), "cached": True}
-    depot, stops = scenario.routing_instance(con, req.shippers, bundle=req.bundle)
+    depot, stops = scenario.routing_instance(con, ship, bundle=req.bundle)
     fleet = routing.fleet_from_inputs(I, req.fleet, shift=(4.0, 16.0), max_shift_h=9.0)
     r = routing.solve(depot, stops, fleet, runtime_s=req.runtime_s, seed=req.seed)
-    port = scenario.portfolio(I, con, lastmile_cost_chf=r.cost_chf)
-    analytic = scenario.portfolio(I, con)
-    out = {"data_label": "real OSM locations, assumed volumes", "feasible": r.feasible, "cost_chf": r.cost_chf,
+    port = scenario.portfolio(I, con, lastmile_cost_chf=r.cost_chf, case_id=case_id)
+    analytic = scenario.portfolio(I, con, case_id=case_id)
+    out = {"case_id": case_id, "data_label": "real locations, assumed volumes", "feasible": r.feasible, "cost_chf": r.cost_chf,
            "cost_per_eup": r.cost_per_eup, "distance_km": r.distance_km, "duration_h": r.duration_h, "eup": r.eup,
            "co2_kg": sum(x["co2_kg"] for x in r.routes), "routes": r.routes, "unserved": r.unserved,
            "n_stops": len(stops), "hub": {"id": depot.id, "name": depot.name, "lat": depot.lat, "lon": depot.lon},

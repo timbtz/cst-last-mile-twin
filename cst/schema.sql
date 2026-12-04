@@ -202,13 +202,31 @@ CREATE TABLE edge (
 -- Demand side.
 CREATE TABLE shipper (
   id          TEXT PRIMARY KEY,
+  case_id     TEXT NOT NULL DEFAULT 'zurich',   -- demand scenario this shipper belongs to
   label       TEXT NOT NULL,
-  sector      TEXT NOT NULL,             -- 'bakery' | 'produce' | 'pharma' | ...
+  sector      TEXT NOT NULL,             -- 'bakery' | 'produce' | 'pharma' | 'retail' | ...
   origin_node TEXT REFERENCES node(id),
-  temp_class  TEXT NOT NULL,             -- 'ambient' | 'chilled' | 'cold_chain_2_8'
+  temp_class  TEXT NOT NULL,             -- 'ambient' | 'chilled_2_8' | 'cold_chain_2_8' | 'frozen'
+  kg_per_rc   REAL NOT NULL DEFAULT 125, -- average roll-container weight (1 EUP = 2 RC)
+  night_ban   INTEGER NOT NULL DEFAULT 0,-- 1 if the freight is not exempt from the 22:00-05:00 ban
+  baseline_vehicle TEXT NOT NULL DEFAULT 'truck18_diesel',  -- today's direct vehicle
   origin      TEXT NOT NULL,
   source_ref  TEXT,
   note        TEXT
+);
+
+-- Upstream supply chain of a case (vendor/producer -> DC -> CST hub), for the map and the story.
+CREATE TABLE upstream_flow (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  case_id     TEXT NOT NULL,
+  from_node   TEXT NOT NULL REFERENCES node(id),
+  to_node     TEXT NOT NULL REFERENCES node(id),
+  product     TEXT,
+  temp_class  TEXT,
+  eup_per_day REAL,
+  mode_today  TEXT,
+  confidence  TEXT,
+  basis       TEXT
 );
 
 CREATE TABLE demand (

@@ -25,6 +25,7 @@ HUBS = [
          source_ref="docs/research/zurich-context-and-demand.md#3 (Sachplan: 'Zürich Zentrum' north of the rail yard)"),
 ]
 DIST_HUB = "hub_zurich_zentrum_nord"
+CASE_ID = "zurich"
 RC_PER_EUP = 2
 
 
@@ -64,9 +65,9 @@ def build(con: sqlite3.Connection, seed: int = 2026, path: Path = ZURICH) -> dic
     """(Re)write hub/customer nodes, shippers and demand for the Zurich scenario."""
     rng = random.Random(seed)
     pois = _pois(path)
-    con.execute("DELETE FROM demand")
-    con.execute("DELETE FROM shipper")
-    con.execute("DELETE FROM node WHERE kind IN ('customer', 'wholesaler')")
+    con.execute("DELETE FROM demand WHERE shipper_id IN (SELECT id FROM shipper WHERE case_id=?)", (CASE_ID,))
+    con.execute("DELETE FROM shipper WHERE case_id=?", (CASE_ID,))
+    con.execute("DELETE FROM node WHERE kind = 'wholesaler' AND id LIKE 'origin_%'")
     for h in HUBS:                                   # graph hubs (from switzerland.json) take precedence
         con.execute("INSERT OR IGNORE INTO node (id, kind, label, lat, lon, attrs_json, origin, source_ref) VALUES (?,?,?,?,?,?,?,?)",
                     (h["id"], h["kind"], h["label"], h["lat"], h["lon"], "{}", h["origin"], h["source_ref"]))
@@ -78,8 +79,10 @@ def build(con: sqlite3.Connection, seed: int = 2026, path: Path = ZURICH) -> dic
             origin_node = f"origin_{s['id']}"
             con.execute("INSERT OR REPLACE INTO node (id, kind, label, lat, lon, attrs_json, origin, source_ref) VALUES (?,?,?,?,?,?,?,?)",
                         (origin_node, "wholesaler", s["origin_name"], s["origin_lat"], s["origin_lon"], "{}", "research", s["source_ref"]))
-        con.execute("INSERT INTO shipper (id, label, sector, origin_node, temp_class, origin, source_ref, note) VALUES (?,?,?,?,?,?,?,?)",
-                    (s["id"], s["label"], s["sector"], origin_node, s["temp_class"], "assumption", s["source_ref"], s.get("note")))
+        con.execute("INSERT INTO shipper (id, case_id, label, sector, origin_node, temp_class, kg_per_rc, night_ban, baseline_vehicle, "
+                    "origin, source_ref, note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (s["id"], CASE_ID, s["label"], s["sector"], origin_node, s["temp_class"], s["kg_per_rc"], s["night_ban"],
+                     BASELINE_VEHICLE[s["sector"]], "assumption", s["source_ref"], s.get("note")))
         custs = customers_for(s, pois, rng, used)
         rc_total = 0.0
         for c in custs:
@@ -101,10 +104,11 @@ def build(con: sqlite3.Connection, seed: int = 2026, path: Path = ZURICH) -> dic
     return totals
 
 
-def summary(con: sqlite3.Connection) -> dict:
+def summary(con: sqlite3.Connection, case_id: str = "zurich") -> dict:
     rows = con.execute("""SELECT d.shipper_id, s.label, s.temp_class, COUNT(*) AS drops, COUNT(DISTINCT d.customer_node) AS customers,
                           SUM(d.roll_containers_per_day) AS rc, MIN(d.window_start) AS w0, MAX(d.window_end) AS w1
-                          FROM demand d JOIN shipper s ON s.id = d.shipper_id GROUP BY d.shipper_id ORDER BY d.shipper_id""").fetchall()
+                          FROM demand d JOIN shipper s ON s.id = d.shipper_id WHERE s.case_id = ?
+                          GROUP BY d.shipper_id ORDER BY d.shipper_id""", (case_id,)).fetchall()
     per = [dict(r) | {"eup": r["rc"] / RC_PER_EUP, "containers": r["rc"] / RC_PER_EUP} for r in rows]
     return {"shippers": per, "total_rc": sum(r["rc"] for r in per), "total_containers": sum(r["containers"] for r in per),
             "total_drops": sum(r["drops"] for r in per)}
@@ -120,10 +124,9 @@ def routing_instance(con: sqlite3.Connection, shippers: list[str], *, bundle: bo
     overlapping windows are merged into one stop (the case's step 2: shared addresses)."""
     hub = con.execute("SELECT * FROM node WHERE id=?", (DIST_HUB,)).fetchone()
     depot = routing.Place(hub["id"], hub["label"], hub["lat"], hub["lon"])
-    q = f"""SELECT d.*, n.label AS name, n.lat, n.lon, s.temp_class FROM demand d JOIN node n ON n.id = d.customer_node
+    q = f"""SELECT d.*, n.label AS name, n.lat, n.lon, s.temp_class, s.kg_per_rc FROM demand d JOIN node n ON n.id = d.customer_node
             JOIN shipper s ON s.id = d.shipper_id WHERE d.shipper_id IN ({','.join('?' * len(shippers))})
             ORDER BY d.customer_node, d.window_start"""
-    kg_rc = {s["id"]: s["kg_per_rc"] for s in assumptions.SHIPPERS}
     # City access rules (old-town zones 05:00, Kreis 4 05:30) apply to the routed vans as they do to the
     # baseline trucks; applied to all vehicles here (conservative for cargo bikes, which are exempt).
     access = con.execute("SELECT value FROM parameter WHERE key='city.motor_access_h'").fetchone()[0]
@@ -131,7 +134,7 @@ def routing_instance(con: sqlite3.Connection, shippers: list[str], *, bundle: bo
     for r in con.execute(q, shippers):
         w = (max(_h(r["window_start"]), access), _h(r["window_end"]))
         eup = r["eup_per_day"]
-        kg = kg_rc[r["shipper_id"]] * RC_PER_EUP
+        kg = r["kg_per_rc"] * RC_PER_EUP
         if bundle and stops and stops[-1].id.split("@")[0] == r["customer_node"] and stops[-1].window[0] < w[1] and w[0] < stops[-1].window[1]:
             prev = stops[-1]
             tot = prev.eup + eup
@@ -151,19 +154,17 @@ def routing_instance(con: sqlite3.Connection, shippers: list[str], *, bundle: bo
 BASELINE_VEHICLE = {"pharma": "van35_diesel", "bakery": "truck18_diesel", "produce": "truck18_diesel"}
 
 
-def segments(con: sqlite3.Connection) -> list[dict]:
+def segments(con: sqlite3.Connection, case_id: str = "zurich") -> list[dict]:
     """One segment per shipper and delivery window: the unit a shipper plans its own direct trucks for today."""
-    kg_rc = {s["id"]: s for s in assumptions.SHIPPERS}
-    rows = con.execute("""SELECT d.shipper_id, s.sector, d.window_start, d.window_end, COUNT(*) AS drops,
-                          SUM(d.eup_per_day) AS eup, AVG(d.service_min) AS service_min
-                          FROM demand d JOIN shipper s ON s.id = d.shipper_id
-                          GROUP BY d.shipper_id, d.window_start, d.window_end ORDER BY d.shipper_id, d.window_start""").fetchall()
+    rows = con.execute("""SELECT d.shipper_id, s.sector, s.kg_per_rc, s.night_ban, s.baseline_vehicle, d.window_start, d.window_end,
+                          COUNT(*) AS drops, SUM(d.eup_per_day) AS eup, AVG(d.service_min) AS service_min
+                          FROM demand d JOIN shipper s ON s.id = d.shipper_id WHERE s.case_id = ?
+                          GROUP BY d.shipper_id, d.window_start, d.window_end ORDER BY d.shipper_id, d.window_start""", (case_id,)).fetchall()
     out = []
     for r in rows:
-        sh = kg_rc[r["shipper_id"]]
         out.append({"shipper": r["shipper_id"], "sector": r["sector"], "window": (_h(r["window_start"]), _h(r["window_end"])),
-                    "drops": r["drops"], "eup": r["eup"], "kg_per_eup": sh["kg_per_rc"] * RC_PER_EUP,
-                    "service_min": r["service_min"], "night_ban": sh["night_ban"], "vehicle": BASELINE_VEHICLE[r["sector"]]})
+                    "drops": r["drops"], "eup": r["eup"], "kg_per_eup": r["kg_per_rc"] * RC_PER_EUP,
+                    "service_min": r["service_min"], "night_ban": r["night_ban"], "vehicle": r["baseline_vehicle"]})
     # Fair baseline: wholesalers ship vaccines (in cold boxes) on their regular morning pharmacy tour,
     # so V1 adds volume to P1's first wave instead of running its own vans.
     v1 = [x for x in out if x["shipper"] == "V1"]
@@ -175,7 +176,8 @@ def segments(con: sqlite3.Connection) -> list[dict]:
     return out
 
 
-def portfolio(I, con: sqlite3.Connection, lastmile_cost_chf: float | None = None, overrides: dict | None = None) -> dict:
+def portfolio(I, con: sqlite3.Connection, lastmile_cost_chf: float | None = None, overrides: dict | None = None,
+              case_id: str = "zurich") -> dict:
     """Road baseline per segment (no bundling) vs one CST chain for everything (shared hub, bundled last mile).
 
     If `lastmile_cost_chf` (e.g. from a PyVRP run on the bundled instance) is given it replaces the
@@ -183,7 +185,7 @@ def portfolio(I, con: sqlite3.Connection, lastmile_cost_chf: float | None = None
     """
     from cst import model
     ov = overrides or {}
-    segs = segments(con)
+    segs = segments(con, case_id)
     road_total = lm_analytic = 0.0
     rows = []
     for sg in segs:

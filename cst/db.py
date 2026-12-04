@@ -11,7 +11,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from cst import assumptions, equations, scenario
+from cst import assumptions, cases, equations, scenario
 from cst.ingest import datapack, mobitool
 from cst.sources import SOURCES
 
@@ -99,6 +99,12 @@ def build(db_path: Path = DB_PATH, raw: Path = RAW) -> Path:
         totals = scenario.build(con, path=geo_zh)
         log.append(dict(file="web/data/geo/zurich.json", sha256=hashlib.sha256(geo_zh.read_bytes()).hexdigest(),
                         table_name="shipper+demand", rows=sum(int(t["customers"]) for t in totals.values()), loaded_at=now))
+
+    for case_path in sorted(cases.CASES_DIR.glob("*.json")) if cases.CASES_DIR.exists() else []:
+        info = cases.load(con, case_path)
+        log.append(dict(file=f"web/data/cases/{case_path.name}", sha256=hashlib.sha256(case_path.read_bytes()).hexdigest(),
+                        table_name="shipper+demand+upstream_flow", rows=sum(int(t["customers"]) for t in info["shippers"].values()),
+                        loaded_at=now))
 
     _insert(con, "ingest_log", log)
     con.commit()
