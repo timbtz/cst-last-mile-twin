@@ -15,11 +15,14 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY cst ./cst
-COPY web ./web
 COPY data/raw ./data/raw
+# the model needs only the geodata and case files; the rest of web/ is copied after the slow
+# pre-compute step, so frontend edits rebuild in seconds
+COPY web/data ./web/data
 RUN uv sync --frozen --no-dev \
  && uv run --no-dev python -m cst.db \
  && uv run --no-dev python -m cst.warm
+COPY web ./web
 
 EXPOSE 8650
 CMD ["uv", "run", "--no-dev", "uvicorn", "cst.api:app", "--host", "0.0.0.0", "--port", "8650"]

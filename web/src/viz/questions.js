@@ -160,7 +160,7 @@ function bundling(card) {
       const tb = html('tbody', {}, t);
       for (const s of pts) html('tr', { html: `<td class="lbl">${s.label}</td><td class="n">${fmt(s.eup_per_day, 0)}</td><td class="n">${fmt(s.stops)}</td><td class="n">${fmt(s.cost_per_eup_separate, 2)}</td><td class="n">${fmt(s.cost_per_eup_bundled, 2)}</td><td class="n">${fmt(s.saving_pct, 0)} %</td>` }, tb);
       const last = pts[pts.length - 1];
-      answer(card, `With ${pts.length} shippers on shared tours the last mile costs <b>${chf(last.cost_per_eup_bundled)}</b> per pallet instead of ${chf(last.cost_per_eup_separate)} when each runs its own tours (<b>−${fmt(last.saving_pct, 0)} %</b>).`);
+      answer(card, `With ${pts.length} shippers on shared tours the hub chain costs <b>${chf(last.cost_per_eup_bundled)}</b> per pallet before the main haul, instead of ${chf(last.cost_per_eup_separate)} when each runs its own last-mile tours (<b>−${fmt(last.saving_pct, 0)} %</b>; last mile alone ${chf(last.lastmile_per_eup_separate)} → ${chf(last.lastmile_per_eup_bundled)}).`);
       if (steps.note) html('p', { class: 'note', text: steps.note }, host);
       return;
     }
