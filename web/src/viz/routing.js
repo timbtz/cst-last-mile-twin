@@ -193,6 +193,80 @@ export async function initRouting(root) {
     finally { hbtn.disabled = false; }
   });
 
+  // ------------- compare options: suppliers × vehicles × hubs (POST /api/compare/{case})
+  if (scenario) {
+    const cp = html('div', { class: 'panel', style: 'margin-top:16px' }, root.querySelector('.wrap'));
+    const ch = html('div', { class: 'panel__head' }, cp);
+    html('h3', { text: 'Compare options: same customers, same rules, solved three ways' }, ch);
+    const cst = html('span', { class: 'tag tag--plain', text: 'ready' }, ch);
+    html('p', { class: 'panel__sub', text: 'Pick suppliers, the vehicles for today\'s road delivery and for the CST last mile, and the city hub(s). PyVRP solves A) road, every supplier with its own trucks from Härkingen (today), B) one road carrier bundling them, C) the CST chain — with the night ban, city access times and delivery windows applied to all.' }, cp);
+    const grid = html('div', { class: 'compare-grid' }, cp);
+    const group = (title, items, checked) => {
+      const box = html('fieldset', { class: 'compare-box' }, grid);
+      html('legend', { text: title }, box);
+      const inputs = items.map(([value, label]) => {
+        const l = html('label', { class: 'compare-opt' }, box);
+        const i = html('input', { type: 'checkbox', value, checked: checked(value) }, l);
+        l.append(` ${label}`);
+        return i;
+      });
+      return () => inputs.filter(i => i.checked).map(i => i.value);
+    };
+    const pickShippers = group('Suppliers', shippers.map(s => [s.shipper_id, s.label]), () => true);
+    const pickRoad = group('Road vehicles (today)', [['truck18_diesel', 'Truck 18 t diesel'], ['van35_diesel', 'Van 3.5 t diesel'],
+      ['truck18_bev', 'Truck 18 t electric'], ['semi40_diesel', 'Semi 40 t diesel']], v => ['truck18_diesel', 'van35_diesel'].includes(v));
+    const pickCst = group('CST last-mile vehicles', [['van35_bev', 'E-van'], ['van35_bev:reefer', 'E-van refrigerated'],
+      ['cargobike_bev', 'E-cargo bike'], ['truck18_bev', 'E-truck 18 t'], ['truck18_bev:reefer', 'E-truck refrigerated']],
+      v => CASE === 'zurich' ? ['van35_bev', 'van35_bev:reefer', 'cargobike_bev'].includes(v) : ['truck18_bev', 'truck18_bev:reefer', 'van35_bev'].includes(v));
+    const pickHubs = group('CST city hubs', [['hub_zurich_zentrum_nord', 'Zentrum Nord'], ['hub_zurich_zentrum_sued', 'Zentrum Süd'],
+      ['hub_zurich_oerlikon', 'Oerlikon'], ['hub_zurich_nord', 'Nord'], ['hub_zurich_ost', 'Ost']], v => v === 'hub_zurich_zentrum_nord');
+    const cbtn = html('button', { class: 'btn', type: 'button', text: 'Compare' }, html('div', { class: 'controls', style: 'margin-top:10px' }, cp));
+    const cout = html('div', { style: 'margin-top:12px' }, cp);
+    const fleetOf = (ids, n) => Object.fromEntries(ids.map(id => [id, n]));
+    cbtn.addEventListener('click', async () => {
+      const body = { shippers: pickShippers(), road_fleet: fleetOf(pickRoad(), 40), cst_fleet: fleetOf(pickCst(), 40), hubs: pickHubs(), runtime_s: 6 };
+      if (!body.shippers.length || !Object.keys(body.road_fleet).length || !Object.keys(body.cst_fleet).length || !body.hubs.length) {
+        clear(cout); html('div', { class: 'empty', text: 'Pick at least one supplier, road vehicle, CST vehicle and hub.' }, cout); return;
+      }
+      cbtn.disabled = true; clear(cout); cst.textContent = 'solving (≈30–60 s first time)';
+      const t0 = performance.now();
+      const prog = html('div', { class: 'empty' }, cout);
+      const timer = setInterval(() => { prog.textContent = `PyVRP is solving the three options… ${Math.round((performance.now() - t0) / 1000)} s`; }, 250);
+      try {
+        const r = await post(`/api/compare/${CASE}`, body);
+        clear(cout);
+        const k = html('div', { class: 'kpis' }, cout);
+        for (const [label, v, key] of [['CST may charge (vs today)', chf(r.mainhaul_max_vs_today), true],
+          ['…vs a bundling road carrier', chf(r.mainhaul_max_vs_bundled_road)], ['Pallets per day', fmt(r.eup_per_day, 0)], ['Stops', fmt(r.stops)]]) {
+          const t = html('div', { class: `kpi ${key ? 'kpi--key' : ''}` }, k);
+          html('div', { class: 'kpi__label', text: label }, t); html('div', { class: 'kpi__value', text: v }, t);
+        }
+        const t = html('table', { class: 'tbl', style: 'margin-top:12px' }, html('div', { class: 'hscroll' }, cout));
+        const hr = html('tr', {}, html('thead', {}, t));
+        for (const h of ['Option', 'CHF / day', 'CHF / pallet', 'km', 'Routes', 'kg CO₂e', 'All served']) html('th', { text: h }, hr);
+        const tb = html('tbody', {}, t);
+        for (const o of r.options) {
+          const tr = html('tr', {}, tb);
+          html('td', { class: 'lbl', html: o.option === r.best ? `<b>${o.option} ★</b>` : o.option }, tr);
+          for (const v of [o.cost_chf_day, o.cost_per_eup, o.distance_km, o.routes, o.co2_kg]) html('td', { class: 'n', text: auto(v) }, tr);
+          html('td', { class: 'n', text: o.feasible && !o.unserved ? 'yes' : `no (${o.unserved})` }, tr);
+        }
+        const t2 = html('table', { class: 'tbl', style: 'margin-top:12px' }, html('div', { class: 'hscroll' }, cout));
+        const hr2 = html('tr', {}, html('thead', {}, t2));
+        for (const h of ['Today, per supplier', 'Pallets', 'Stops', 'Routes', 'CHF / pallet']) html('th', { text: h }, hr2);
+        const tb2 = html('tbody', {}, t2);
+        for (const p of r.per_supplier) {
+          const tr = html('tr', {}, tb2);
+          html('td', { class: 'lbl', text: p.label }, tr);
+          for (const v of [p.eup, p.stops, p.routes, p.cost_per_eup]) html('td', { class: 'n', text: auto(v) }, tr);
+        }
+        html('p', { class: 'note', text: `CST chain includes the main haul at the assumed CHF ${fmt(r.mainhaul_price, 0)} per pallet. ${r.note}` }, cout);
+        cst.className = 'tag tag--live'; cst.textContent = r.cached ? 'cached' : 'solved';
+      } catch (e) { clear(cout); html('div', { class: 'error-box', text: e.message }, cout); cst.textContent = 'failed'; }
+      finally { clearInterval(timer); cbtn.disabled = false; }
+    });
+  }
+
   html('p', { class: 'note', html: 'Fleet notes: Swiss-legal e-cargo bikes carry about 165 kg, so they take roll containers, not full pallets. Vaccines need 2–8 °C (GDP); from January 2027 basic insurance pays for vaccinations in pharmacies, which means more small chilled drops.' }, spec);
 }
 

@@ -18,6 +18,13 @@ from pyvrp.stop import MaxRuntime
 
 MICRO = 1_000_000
 SLOTS_PER_EUP = 2
+CITY_KM = 8.0        # with highway_kmh set, the first/last CITY_KM of a leg run at city speed, the rest at motorway speed
+
+
+def leg_hours(km: float, city_kmh: float, highway_kmh: float | None) -> float:
+    if not highway_kmh or km <= CITY_KM:
+        return km / city_kmh
+    return CITY_KM / city_kmh + (km - CITY_KM) / highway_kmh
 # Temperature classes that need a refrigerated vehicle. Vaccines ('cold_chain_2_8') travel in qualified
 # passive cold boxes (34.5 h hold time) and can ride on any vehicle; box cost is accounted separately.
 CHILLED = {"chilled_2_8"}
@@ -57,6 +64,7 @@ class FleetType:
     co2_kg_per_km: float = 0.0
     reefer: bool = False             # refrigerated body: may carry chilled (2–8 °C) stops
     max_shift_h: float | None = None # one route = one driver shift (e.g. 9 h, GAV); None = whole window
+    highway_kmh: float | None = None # long legs: the part beyond CITY_KM runs at motorway speed (line haul)
 
 
 @dataclass
@@ -125,6 +133,7 @@ def solve(depot: Place | list[Place], stops: list[Stop], fleet: list[FleetType],
     depots: list[Place] = depot if isinstance(depot, list) else [depot]
     if fleet_by_depot:
         fleet = [f for p in depots for f in fleet_by_depot.get(p.id, [])]
+        fleet_by_depot = {k: v for k, v in fleet_by_depot.items()}
     nd = len(depots)
     places: list[Place] = [*depots, *stops]
     km = km_matrix or circuity_matrix(places, circuity)
@@ -140,10 +149,11 @@ def solve(depot: Place | list[Place], stops: list[Stop], fleet: list[FleetType],
     loc_place = [(loc, i) for i, loc in enumerate(depot_locs)] + [(stop_locs[s.id], stop_index[s.id]) for s in stops]
 
     profiles = {}
-    for f in fleet:
-        key = round(f.speed_kmh, 3)
-        if key not in profiles:
-            profiles[key] = m.add_profile(name=f"{f.speed_kmh:g} km/h")
+    all_fleet = [f for fs in fleet_by_depot.values() for f in fs] if fleet_by_depot else fleet
+    pkey = lambda f: (round(f.speed_kmh, 3), f.highway_kmh)
+    for f in all_fleet:
+        if pkey(f) not in profiles:
+            profiles[pkey(f)] = m.add_profile(name=f"{f.speed_kmh:g}/{f.highway_kmh or '-'} km/h")
     vt_meta: list[tuple[FleetType, int]] = []                      # vehicle type index -> (fleet type, depot index)
     for di, d in enumerate(ds):
         for f in (fleet_by_depot.get(depots[di].id, []) if fleet_by_depot else fleet):
@@ -154,7 +164,7 @@ def solve(depot: Place | list[Place], stops: list[Stop], fleet: list[FleetType],
                 **({"shift_duration": int(f.max_shift_h * 3600)} if f.max_shift_h else {}),
                 unit_distance_cost=int(round(f.c_km * MICRO / 1000)),          # micro-CHF per metre
                 unit_duration_cost=int(round(f.c_h * MICRO / 3600)),           # micro-CHF per second
-                profile=profiles[round(f.speed_kmh, 3)], reload_depots=[d], max_reloads=f.max_reloads,
+                profile=profiles[pkey(f)], reload_depots=[d], max_reloads=f.max_reloads,
                 name=f"{f.vehicle_id}@{depots[di].id}",
             )
             vt_meta.append((f, di))
@@ -166,12 +176,12 @@ def solve(depot: Place | list[Place], stops: list[Stop], fleet: list[FleetType],
                      service_duration=int(round(service * 60)),
                      tw_early=int(s.window[0] * 3600), tw_late=int(s.window[1] * 3600), name=s.id)
 
-    for speed, prof in profiles.items():
+    for (speed, hw), prof in profiles.items():
         for a, i in loc_place:
             for b, j in loc_place:
                 if a is not b:
                     m.add_edge(a, b, distance=int(round(km[i][j] * 1000)),
-                               duration=int(round(km[i][j] / speed * 3600)), profile=prof)
+                               duration=int(round(leg_hours(km[i][j], speed, hw) * 3600)), profile=prof)
 
     # Costs are in micro-CHF, so the default penalty cap (1e5) is far below one metre-second of cost
     # and PyVRP cannot push solutions back to feasibility; raise the cap accordingly.
@@ -228,7 +238,7 @@ def per_depot(result: RoutingResult) -> dict[str, dict]:
 
 def fleet_from_inputs(I, vehicle_ids: dict[str, int], *, speed_kmh: dict[str, float] | None = None,
                       shift: tuple[float, float] = (4.0, 9.0), kg_per_eup: float | None = None,
-                      max_shift_h: float | None = None) -> list[FleetType]:
+                      max_shift_h: float | None = None, highway_kmh: float | None = None) -> list[FleetType]:
     """Build PyVRP fleet types from the normalized vehicle table (costs incl. driver).
 
     A key 'van35_bev:reefer' adds the refrigerated variant: data pack surcharge 'refrigerated'
@@ -249,5 +259,6 @@ def fleet_from_inputs(I, vehicle_ids: dict[str, int], *, speed_kmh: dict[str, fl
                              capacity_eup=v["capacity_eup"], payload_kg=v["payload_t"] * 1000,
                              c_km=v["var_chf_per_km"] * f, c_h=fix * f,
                              speed_kmh=speeds[v["vehicle_class"]], shift=shift, reefer=reefer, max_shift_h=max_shift_h,
+                             highway_kmh=None if v["vehicle_class"] == "cargobike" else highway_kmh,
                              co2_kg_per_km=I.emission_factors.get(vid) or 0.0))
     return out

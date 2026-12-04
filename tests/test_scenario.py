@@ -83,3 +83,13 @@ def test_traffic_profile_slows_rush_hour():
     from cst import assumptions
     assert assumptions.traffic_kmh(5) > assumptions.traffic_kmh(8) > assumptions.traffic_kmh(17)
     assert scenario.traffic_speeds(8)["cargobike"] == scenario.traffic_speeds(5)["cargobike"]
+
+
+def test_compare_options_same_customers_three_ways(con):
+    I = model.load_inputs(con)
+    r = scenario.compare_options(I, con, "zurich", shippers=["B1", "V1", "P1"], runtime_s=1.0)
+    assert [o["option"][0] for o in r["options"]] == ["A", "B", "C"]
+    assert any(p["shipper"] == "P1+V1" for p in r["per_supplier"])          # vaccines ride with the pharma tour
+    c = r["options"][2]
+    assert c["cost_chf_day"] == pytest.approx(sum(c["parts_chf_day"].values()))
+    assert r["mainhaul_max_vs_today"] == pytest.approx((r["options"][0]["cost_chf_day"] - c["chain_excl_mainhaul_chf_day"]) / r["eup_per_day"])

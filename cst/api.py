@@ -366,6 +366,36 @@ def vehicle_constraints(kg_per_eup: float | None = None):
     return constraints.vehicle_matrix(I, {"demand.kg_per_eup": kg_per_eup} if kg_per_eup else None)
 
 
+class CompareRequest(BaseModel):
+    shippers: list[str] | None = None
+    road_fleet: dict[str, int] | None = None
+    cst_fleet: dict[str, int] | None = None
+    hubs: list[str] | None = None
+    runtime_s: float = Field(6.0, ge=1, le=30)
+    hour: float = Field(6.0, ge=0, lt=24)
+
+
+@app.post("/api/compare/{case_id}")
+def compare(case_id: str, req: CompareRequest):
+    """Choose suppliers, vehicles and hubs; PyVRP solves road-today, road-bundled and the CST chain on the same customers."""
+    con, I = state()
+    _case_shippers(con, case_id)
+    for f in (req.road_fleet or {}, req.cst_fleet or {}):
+        for vid in f:
+            if vid.partition(":")[0] not in I.vehicles:
+                raise HTTPException(422, f"unknown vehicle {vid}")
+    key = hashlib.sha256(json.dumps([case_id, req.model_dump(), sorted(I.params.items())], sort_keys=True,
+                                    default=str).encode()).hexdigest()[:16]
+    cache = RUNS / f"compare_{case_id}_{key}.json"
+    if cache.exists():
+        return {**json.loads(cache.read_text()), "cached": True}
+    out = scenario.compare_options(I, con, case_id, shippers=req.shippers, road_fleet=req.road_fleet, cst_fleet=req.cst_fleet,
+                                   hubs=req.hubs, runtime_s=req.runtime_s, hour=req.hour)
+    RUNS.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(out))
+    return {**out, "cached": False}
+
+
 @app.post("/api/rebuild")
 def rebuild():
     """Re-run the CSV -> SQLite ingestion (e.g. after updating assumptions)."""

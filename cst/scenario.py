@@ -339,3 +339,126 @@ def microhubs(I, con: sqlite3.Connection, case_id: str, cst_hub: str, hubs: list
                      "distance_km": base.distance_km, "co2_kg": sum(r["co2_kg"] for r in base.routes), "feasible": base.feasible},
         "note": "Feeder trips at night (free flow). Distances straight line × 1.3; speeds from the TomTom Zurich hour profile.",
     }
+
+
+# ------------------------------------------------------------------ option comparison (road vs CST, all by PyVRP)
+
+CONSOLIDATION_HUB = "hub_haerkingen"
+ROAD_DEFAULT_FLEET = {"truck18_diesel": 40, "van35_diesel": 40}
+
+
+def _road_fleet(I, fleet_ids: dict[str, int], *, night_ban: bool, ready_h: float, speeds: dict, highway_kmh: float):
+    """Road vehicles leave the consolidation hub when goods are ready; heavy ones not before 05:00 if the ban applies."""
+    out = []
+    for vid, n in fleet_ids.items():
+        heavy = bool(I.vehicles[vid.partition(":")[0]]["heavy_vehicle"])
+        start = max(ready_h, 5.0) if (heavy and night_ban) else ready_h
+        out += routing.fleet_from_inputs(I, {vid: n}, shift=(start, 18.0), max_shift_h=9.0, speed_kmh=speeds,
+                                         highway_kmh=highway_kmh)
+    return out
+
+
+def _surcharged(I, res: routing.RoutingResult) -> float:
+    """Road carrier surcharges from the data pack: congestion on all, fuel on diesel (as in the cost model)."""
+    P = I.params
+    cong = I.surcharges["congestion"] * P["road.apply_congestion_surcharge"]
+    fuel = 0.08 * P["road.apply_fuel_surcharge"]
+    tot = 0.0
+    for r in res.routes:
+        diesel = I.vehicles[r["vehicle_id"].partition(":")[0]]["powertrain"] == "diesel"
+        tot += r["cost_chf"] * (1 + cong + (fuel if diesel else 0.0))
+    return tot
+
+
+def compare_options(I, con: sqlite3.Connection, case_id: str, *, shippers: list[str] | None = None,
+                    road_fleet: dict[str, int] | None = None, cst_fleet: dict[str, int] | None = None,
+                    hubs: list[str] | None = None, runtime_s: float = 6.0, hour: float = 6.0, seed: int = 1) -> dict:
+    """Same customers, same constraints, three ways to serve them, all solved with PyVRP:
+       A. road, each supplier with its own trucks from the consolidation hub (today),
+       B. road, one carrier bundling all selected suppliers,
+       C. CST: funicular to the city hub(s), bundled last mile with the chosen vehicles.
+    """
+    from cst import cases, model
+    P = I.params
+    all_ids = [r[0] for r in con.execute("SELECT id FROM shipper WHERE case_id=? ORDER BY id", (case_id,))]
+    ship = [s for s in (shippers or all_ids) if s in all_ids] or all_ids
+    meta = {r["id"]: dict(r) for r in con.execute(f"SELECT * FROM shipper WHERE id IN ({','.join('?' * len(ship))})", ship)}
+    road_fleet = road_fleet or ROAD_DEFAULT_FLEET
+    cst_fleet = cst_fleet or cases.default_fleet(case_id)
+    speeds = traffic_speeds(hour)
+    hw = P["road.speed_linehaul_kmh"]
+    ready = P["demand.ready_h"]
+    h = con.execute("SELECT id, label, lat, lon FROM node WHERE id=?", (CONSOLIDATION_HUB,)).fetchone()
+    consol = routing.Place(h["id"], h["label"], h["lat"], h["lon"])
+    level = P["handling.cost_level"]
+    wi = P.get("labour.wage_index", 1.0)
+    c_full = model.handling_per_step(I, level, True, wi)
+    c_excl = model.handling_per_step(I, level, False, wi)
+
+    def summary(label, res, cost, eup, extra=None):
+        return {"option": label, "cost_chf_day": cost, "cost_per_eup": cost / eup if eup else None,
+                "distance_km": res.distance_km if res else None, "routes": len(res.routes) if res else 0,
+                "co2_kg": sum(r["co2_kg"] for r in res.routes) if res else None,
+                "feasible": bool(res and res.feasible), "unserved": len(res.unserved) if res else None, **(extra or {})}
+
+    # A. today: each supplier alone, road from the consolidation hub. Vaccines (V1) ride on the pharma
+    # wholesaler's regular tour (P1) today, so when both are selected they form one carrier group.
+    groups = [[sid] for sid in ship if not sid.endswith("V1")]
+    for sid in ship:
+        if sid.endswith("V1"):
+            p1 = next((g for g in groups if g[0].endswith("P1")), None)
+            (p1.append(sid) if p1 else groups.append([sid]))
+    per_supplier, a_cost, a_km, a_co2, a_routes, a_feasible, q_all = [], 0.0, 0.0, 0.0, 0, True, 0.0
+    for grp in groups:
+        sid = grp[0]
+        _, st = routing_instance(con, grp)
+        q = sum(s.eup for s in st)
+        fleet = _road_fleet(I, road_fleet, night_ban=any(meta[x]["night_ban"] for x in grp), ready_h=ready, speeds=speeds, highway_kmh=hw)
+        res = routing.solve(consol, st, fleet, runtime_s=runtime_s, seed=seed)
+        cost = _surcharged(I, res) + c_full * q
+        per_supplier.append({"shipper": "+".join(grp), "label": " + ".join(meta[x]["label"] for x in grp), "eup": q, "stops": len(st), "cost_chf_day": cost,
+                             "cost_per_eup": cost / q if q else None, "routes": len(res.routes), "distance_km": res.distance_km,
+                             "feasible": res.feasible, "unserved": len(res.unserved)})
+        a_cost += cost; a_km += res.distance_km; a_co2 += sum(r["co2_kg"] for r in res.routes)
+        a_routes += len(res.routes); a_feasible &= res.feasible; q_all += q
+
+    # B. road carrier bundling all suppliers (ban applies if any freight is not exempt)
+    _, stops = routing_instance(con, ship)
+    q = sum(s.eup for s in stops)
+    fleet_b = _road_fleet(I, road_fleet, night_ban=any(meta[s]["night_ban"] for s in ship), ready_h=ready, speeds=speeds, highway_kmh=hw)
+    res_b = routing.solve(consol, stops, fleet_b, runtime_s=runtime_s * 1.5, seed=seed)
+    b_cost = _surcharged(I, res_b) + c_full * q
+
+    # C. CST chain: last mile from the city hub(s) + handling (+2 steps) + hub space; main haul = X
+    hub_rows = [dict(r) for r in con.execute("SELECT id, label, lat, lon FROM node WHERE kind='distribution_hub'")]
+    chosen = [r for r in hub_rows if r["id"] in (hubs or [DIST_HUB])] or [r for r in hub_rows if r["id"] == DIST_HUB]
+    depots = [routing.Place(r["id"], r["label"], r["lat"], r["lon"]) for r in chosen]
+    fleet_c = routing.fleet_from_inputs(I, cst_fleet, shift=(4.0, 16.0), max_shift_h=9.0, speed_kmh=speeds)
+    res_c = routing.solve(depots if len(depots) > 1 else depots[0], stops, fleet_c, runtime_s=runtime_s * 1.5, seed=seed)
+    area = max(P["hub.min_area_m2"], P["hub.m2_per_daily_eup"] * q)
+    hub_space = area * P["hub.rent_chf_m2_year"] / P["demand.operating_days_year"]
+    handling = q * (c_full + P["handling.cst_container_unload_chf"] + c_excl)
+    chain_excl = res_c.cost_chf + handling + hub_space
+    X = P["mainhaul.price_chf_eup"]
+
+    options = [
+        summary("A · Road, each supplier alone (today)", None, a_cost, q_all,
+                {"distance_km": a_km, "co2_kg": a_co2, "routes": a_routes, "feasible": a_feasible, "unserved": sum(p["unserved"] for p in per_supplier)}),
+        summary("B · Road carrier bundling all suppliers", res_b, b_cost, q),
+        summary("C · CST chain (main haul at assumed X)", res_c, chain_excl + X * q, q,
+                {"chain_excl_mainhaul_chf_day": chain_excl,
+                 "parts_chf_day": {"lastmile": res_c.cost_chf, "handling": handling, "hub_space": hub_space, "mainhaul": X * q}}),
+    ]
+    best = min(options, key=lambda o: (not o["feasible"], o["cost_chf_day"]))
+    return {
+        "case_id": case_id, "shippers": ship, "eup_per_day": q, "stops": len(stops), "hour": hour,
+        "road_fleet": road_fleet, "cst_fleet": cst_fleet, "hubs": [d.id for d in depots], "mainhaul_price": X,
+        "options": options, "best": best["option"], "per_supplier": per_supplier,
+        "mainhaul_max_vs_today": (a_cost - chain_excl) / q if q else None,
+        "mainhaul_max_vs_bundled_road": (b_cost - chain_excl) / q if q else None,
+        "routes": {"road_bundled": res_b.routes, "cst": res_c.routes},
+        "consolidation_hub": {"id": consol.id, "name": consol.name, "lat": consol.lat, "lon": consol.lon},
+        "note": ("All options solved by PyVRP on the same customers and time windows. Road: from Härkingen, motorway at "
+                 f"{hw:.0f} km/h beyond {routing.CITY_KM:.0f} km, heavy trucks only from 05:00 where the night ban applies, "
+                 "congestion and fuel surcharges. Loading at the consolidation hub is counted in every option."),
+    }
