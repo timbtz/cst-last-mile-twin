@@ -464,6 +464,7 @@ def graph_view(shippers: str | None = None, k: int = 4):
     customers = []
     for s_ in stops:
         customers.append({"id": s_.id, "name": s_.name, "lat": s_.lat, "lon": s_.lon, "segment": (s_.shipper or "").split("+")[0],
+                          "customer_type": s_.customer_type, "district": s_.district,
                           "segments": (s_.shipper or "").split("+"), "eup": s_.eup, "kg_per_eup": s_.kg, "window": list(s_.window),
                           "service_min": s_.service_min, "revenue_chf": s_.prize_chf, "temp_class": s_.temp_class})
     circ = P["geo.circuity"]
@@ -499,7 +500,15 @@ def graph_view(shippers: str | None = None, k: int = 4):
     for x in suppliers:
         x["segments"] = x.pop("segs").split(",")
     ch = con.execute("SELECT id, label AS name, lat, lon FROM node WHERE id='hub_haerkingen'").fetchone()
-    return {"segments": segs, "suppliers": suppliers, "consolidation_hub": dict(ch) if ch else None,
+    types = {}
+    for c_ in stops:
+        t = types.setdefault(c_.customer_type or "store", {"id": c_.customer_type or "store", "customers": 0, "eup_per_day": 0.0})
+        t["customers"] += 1
+        t["eup_per_day"] += c_.eup
+    for t in types.values():
+        t["label"] = scenario.TYPE_LABELS.get(t["id"], t["id"].title())
+    return {"segments": segs, "customer_types": sorted(types.values(), key=lambda t: -t["customers"]),
+            "carriers": assumptions.CARRIERS, "suppliers": suppliers, "consolidation_hub": dict(ch) if ch else None,
             "cst_hubs": hubs, "candidates": micro, "customers": customers, "edges": edges, "vehicles": vehicles,
             "objective": {"latex": OBJECTIVE_LATEX, "terms": [
                 {"key": "revenue", "label": "revenue of served customers (price p_i × pallets q_i)", "sign": "+"},
@@ -525,6 +534,8 @@ class DesignRequest(BaseModel):
     runtime_s: float = Field(3.0, ge=1, le=20)
     segment_overrides: dict[str, dict] | None = None
     overrides: dict[str, float] = Field(default_factory=dict)   # any model parameter, e.g. mainhaul.price_chf_eup
+    carriers: list[str] | None = None                           # Transporteure (default: all archetypes)
+    customer_types: list[str] | None = None                     # pharmacy, bakery, cafe, restaurant, supermarket, store
 
 
 @app.post("/api/design")
@@ -546,7 +557,8 @@ def network_design(req: DesignRequest):
         I = dataclasses.replace(I, params={**I.params, **req.overrides})
     out = design.design(I, con, shippers=req.shippers, vehicles=req.vehicles, candidate_ids=req.candidate_ids,
                         max_depots=req.max_depots, budget_chf=req.budget_chf, horizon_years=req.horizon_years,
-                        price_discount=req.price_discount, runtime_s=req.runtime_s, segment_overrides=req.segment_overrides)
+                        price_discount=req.price_discount, runtime_s=req.runtime_s, segment_overrides=req.segment_overrides,
+                        carriers=req.carriers, customer_types=req.customer_types)
     RUNS.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(out))
     return {**out, "cached": False}

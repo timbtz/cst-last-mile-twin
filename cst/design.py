@@ -199,14 +199,99 @@ def evaluate_config(I, P: dict, cfg: list[dict], stops: list[routing.Stop], res:
 
 # ------------------------------------------------------------------ greedy location search
 
+def carrier_fleet(I, carrier_ids: list[str]) -> list[routing.FleetType]:
+    """Fleet of the selected carriers: data-pack full-cost rates plus each carrier's markup, tagged 'carrier|vehicle'."""
+    out = []
+    for c in assumptions.CARRIERS:
+        if c["id"] not in carrier_ids:
+            continue
+        for vid, n in c["fleet"].items():
+            for f in routing.fleet_from_inputs(I, {vid: n}, shift=(4.0, 16.0), max_shift_h=9.0):
+                f.vehicle_id = f"{c['id']}|{vid}"
+                f.label = f"{c['label']} · {f.label}"
+                f.c_km *= 1 + c["markup"]
+                f.c_h *= 1 + c["markup"]
+                out.append(f)
+    return out
+
+
+def ranking(I, P, best: dict, stops: list[routing.Stop], con: sqlite3.Connection) -> dict:
+    """Profit contribution per shipper, customer type and carrier. A route's cost is split over its stops
+    (half by pallets, half per stop); handling, main haul and depot costs are allocated per pallet."""
+    by_id = {s.id: s for s in stops}
+    q = best["eup_per_day"] or 1
+    c = best["costs_day"]
+    per_eup = (c["handling"] + c["mainhaul"] + c["depot_rent"] + c["depot_capital"] + c["feeder"]) / q
+    contrib: dict[str, dict] = {}
+    carriers: dict[str, dict] = {}
+    for r in best["routes"]:
+        eups = {x["stop"]: x["eup"] for x in r["schedule"]}
+        tot = sum(eups.values()) or 1
+        n = len(eups) or 1
+        cid = r["vehicle_id"].split("|")[0] if "|" in r["vehicle_id"] else "fleet"
+        k = carriers.setdefault(cid, {"routes": 0, "eup": 0.0, "cost_chf": 0.0, "km": 0.0, "co2_kg": 0.0, "vehicles": set()})
+        k["routes"] += 1; k["eup"] += tot; k["cost_chf"] += r["cost_chf"]; k["km"] += r["distance_km"]; k["co2_kg"] += r["co2_kg"]
+        k["vehicles"].add(r["vehicle_id"].split("|")[-1])
+        for sid, e in eups.items():
+            contrib[sid] = {"route_cost": r["cost_chf"] * (0.5 * e / tot + 0.5 / n), "eup": e}
+    served = set(contrib)
+    names = {r["id"]: r["label"] for r in con.execute("SELECT id, label FROM shipper")}
+
+    def group(key_fn, label_fn):
+        g: dict[str, dict] = {}
+        for s in stops:
+            key = key_fn(s)
+            x = g.setdefault(key, {"id": key, "label": label_fn(key), "customers_total": 0, "customers_served": 0,
+                                   "eup": 0.0, "revenue": 0.0, "cost": 0.0})
+            x["customers_total"] += 1
+            if s.id in served:
+                x["customers_served"] += 1
+                x["eup"] += s.eup
+                x["revenue"] += s.prize_chf or 0
+                x["cost"] += contrib[s.id]["route_cost"] + per_eup * s.eup
+        rows = []
+        for x in g.values():
+            x["contribution"] = x["revenue"] - x["cost"]
+            x["margin_pct"] = 100 * x["contribution"] / x["revenue"] if x["revenue"] else None
+            x["contribution_per_eup"] = x["contribution"] / x["eup"] if x["eup"] else None
+            rows.append(x)
+        rows.sort(key=lambda x: -x["contribution"])
+        for i, x in enumerate(rows, 1):
+            x["rank"] = i
+        return rows
+
+    labels = {c_["id"]: c_ for c_ in assumptions.CARRIERS}
+    car_rows = []
+    for cid, k in carriers.items():
+        meta = labels.get(cid, {"label": cid, "kind": ""})
+        car_rows.append({"id": cid, "label": meta["label"], "kind": meta.get("kind"), "routes": k["routes"], "eup": k["eup"],
+                         "cost_chf": k["cost_chf"], "cost_per_eup": k["cost_chf"] / k["eup"] if k["eup"] else None,
+                         "km": k["km"], "co2_kg": k["co2_kg"], "co2_per_eup": k["co2_kg"] / k["eup"] if k["eup"] else None,
+                         "vehicle_types": sorted(k["vehicles"])})
+    car_rows.sort(key=lambda x: -x["eup"])
+    for i, x in enumerate(car_rows, 1):
+        x["rank"] = i
+    return {"shippers": group(lambda s: (s.shipper or "").split("+")[0], lambda k: names.get(k, k)),
+            "customer_types": group(lambda s: s.customer_type or "store", lambda k: scenario.TYPE_LABELS.get(k, k.title())),
+            "carriers": car_rows,
+            "method": "Route cost split over its stops (½ by pallets, ½ per stop); handling, main haul, feeder and depot costs per pallet."}
+
+
 def design(I, con: sqlite3.Connection, *, shippers: list[str] | None = None, vehicles: dict[str, int] | None = None,
            candidate_ids: list[str] | None = None, max_depots: int = 4, budget_chf: float = 3_000_000,
            horizon_years: float = 10, price_discount: float = 0.10, runtime_s: float = 3.0,
-           segment_overrides: dict | None = None, seed: int = 1, workers: int | None = None) -> dict:
+           segment_overrides: dict | None = None, seed: int = 1, workers: int | None = None,
+           carriers: list[str] | None = None, customer_types: list[str] | None = None) -> dict:
     P = I.params
     shippers = shippers or default_shippers(con)
     stops, prices = build_stops(I, con, shippers, price_discount, segment_overrides)
-    fleet = routing.fleet_from_inputs(I, vehicles or DEFAULT_FLEET, shift=(4.0, 16.0), max_shift_h=9.0)
+    if customer_types:
+        stops = [s for s in stops if (s.customer_type or "store") in customer_types]
+    if vehicles and not carriers:
+        fleet = routing.fleet_from_inputs(I, vehicles, shift=(4.0, 16.0), max_shift_h=9.0)
+    else:
+        carriers = carriers or [c["id"] for c in assumptions.CARRIERS]
+        fleet = carrier_fleet(I, carriers)
     hubs = cst_hubs(con, P)
     micro = candidate_sites(con, P)
     pool = hubs + micro
@@ -232,8 +317,8 @@ def design(I, con: sqlite3.Connection, *, shippers: list[str] | None = None, veh
     by_id = {d["id"]: d for d in pool}
     workers = workers or max(1, min(8, (os.cpu_count() or 2) - 1))
 
-    def run(cfgs: list[list[str]]) -> list[dict]:
-        jobs = [([place[i] for i in c], solve_stops, {i: fleet for i in c}, runtime_s, seed) for c in cfgs]
+    def run(cfgs: list[list[str]], seconds: float | None = None) -> list[dict]:
+        jobs = [([place[i] for i in c], solve_stops, {i: fleet for i in c}, seconds or runtime_s, seed) for c in cfgs]
         results = None
         if workers > 1 and len(jobs) > 1:
             try:
@@ -270,13 +355,16 @@ def design(I, con: sqlite3.Connection, *, shippers: list[str] | None = None, veh
         current, current_eval = cfgs[j], tried[j]
 
     # final polish of the chosen configuration with more solver time
-    final = run([current]) if runtime_s < 6 else [current_eval]
+    final = run([current], seconds=max(8.0, runtime_s * 4))
     best = final[0] if final[0]["profit_day"] >= current_eval["profit_day"] else current_eval
     return {"shippers": shippers, "segments": _segments_summary(con, shippers, stops, prices, price_discount),
             "iterations": iterations, "best": best, "baseline": {**baseline, "label": f"{by_id[iterations[0]['chosen'][0]]['name']} only"},
             "deliverables": deliverables(I, P, con, shippers, best, baseline, stops),
+            "ranking": ranking(I, P, best, stops, con),
+            "carriers": [{**c, "selected": c["id"] in (carriers or [])} for c in assumptions.CARRIERS],
             "params": {"max_depots": max_depots, "budget_chf": budget_chf, "horizon_years": horizon_years,
-                       "price_discount": price_discount, "runtime_s": runtime_s, "vehicles": vehicles or DEFAULT_FLEET,
+                       "price_discount": price_discount, "runtime_s": runtime_s, "vehicles": vehicles,
+                       "carriers": carriers, "customer_types": customer_types,
                        "candidates": len(pool), "mainhaul_price_chf_eup": P["mainhaul.price_chf_eup"]},
             "candidates": [{k: d[k] for k in ("id", "name", "kind", "lat", "lon", "capex_chf", "rent_chf_year", "capacity_eup_day", "role", "location", "area_m2")}
                            for d in pool]}

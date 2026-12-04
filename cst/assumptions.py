@@ -233,3 +233,17 @@ def traffic_kmh(hour: float) -> float:
     hi = min((x for x in hs if x > h), default=24)
     v_hi = TRAFFIC_KMH.get(hi % 24, TRAFFIC_KMH[0])
     return TRAFFIC_KMH[lo] + (v_hi - TRAFFIC_KMH[lo]) * (h - lo) / (hi - lo)
+
+
+# Carriers (Transporteure) for the last mile: archetypes, not named companies. Fleet sizes and the markup on
+# the data-pack full-cost rates (carrier margin) are assumptions; every one is labelled as such in the UI.
+CARRIERS = [
+    dict(id="bike_courier", label="Cargo-bike courier", kind="cargo bikes", markup=0.15,
+         fleet={"cargobike_bev": 30}, note="Local velo-courier type; riders at GAV wages; exempt from motor-vehicle access rules."),
+    dict(id="evan_operator", label="E-van city logistics", kind="e-vans (ambient + refrigerated)", markup=0.12,
+         fleet={"van35_bev": 40, "van35_bev:reefer": 30}, note="City logistics company with electric vans; refrigerated for chilled goods."),
+    dict(id="etruck_operator", label="E-truck city distribution", kind="18 t e-trucks", markup=0.10,
+         fleet={"truck18_bev": 30, "truck18_bev:reefer": 15}, note="Store-delivery operator with electric trucks (supermarket drops)."),
+    dict(id="classic_carrier", label="Conventional carrier (diesel)", kind="diesel vans + trucks", markup=0.08,
+         fleet={"van35_diesel": 30, "truck18_diesel": 30}, note="Today's type of carrier; cheapest rates, highest CO₂e."),
+]

@@ -50,6 +50,7 @@ class Stop(Place):
     prize_chf: float | None = None   # revenue if served; with required=False the solver may skip the stop
     required: bool = True
     district: str | None = None
+    customer_type: str | None = None
 
 
 @dataclass

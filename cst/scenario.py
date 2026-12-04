@@ -153,7 +153,7 @@ def routing_instance(con: sqlite3.Connection, shippers: list[str], *, bundle: bo
             continue
         stops.append(routing.Stop(f"{r['customer_node']}@{r['window_start']}", r["name"], r["lat"], r["lon"], eup=eup, kg=kg,
                                   service_min=r["service_min"], window=w, shipper=r["shipper_id"], temp_class=r["temp_class"],
-                                  district=district))
+                                  district=district, customer_type=customer_type(r)))
     return depot, stops
 
 
@@ -531,3 +531,13 @@ def access_floor(con: sqlite3.Connection, district: str | None) -> float:
     """Earliest motor-vehicle delivery for a district (Kreis 1 old town 05:00, Kreis 4 05:30, else none)."""
     access = con.execute("SELECT value FROM parameter WHERE key='city.motor_access_h'").fetchone()[0]
     return {**ACCESS_DISTRICTS, "kreis_1": access}.get(district, 0.0)
+
+
+TYPE_LABELS = {"pharmacy": "Pharmacies", "bakery": "Bakery shops", "cafe": "Cafés", "restaurant": "Restaurants",
+               "supermarket": "Supermarkets", "hospital": "Hospitals", "store": "Retail stores"}
+
+
+def customer_type(r) -> str:
+    """Customer type from the OSM POI kind (pharmacy, bakery, cafe, restaurant, supermarket), else 'store'."""
+    a = json.loads(r["attrs_json"] or "{}") if "attrs_json" in r.keys() else {}
+    return a.get("poi_kind") or ("supermarket" if str(r["shipper_id"]).startswith(("retail_zurich:", "coop_zurich:")) else "store")
