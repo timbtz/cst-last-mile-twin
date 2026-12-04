@@ -14,3 +14,5 @@ __pycache__/
 node_modules/
 .env
 *.egg-info/
+# raw download caches of the data build scripts
+**/.cache/
