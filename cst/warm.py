@@ -21,6 +21,16 @@ def main() -> None:
         t0 = time.time()
         hubs = api.scenario_case_hubs(case["case_id"], api.HubRequest())
         print(f"warm: {case['case_id']} hubs: best = {hubs['best']} ({time.time() - t0:.0f} s, cached={hubs['cached']})")
+        # the routing view's default "Compare options" request (web/src/viz/routing.js)
+        t0 = time.time()
+        ship = [r["shipper_id"] for r in api.scenario_case(case["case_id"])["shippers"]]
+        cst_ids = (["van35_bev", "van35_bev:reefer", "cargobike_bev"] if case["case_id"] == "zurich"
+                   else ["truck18_bev", "truck18_bev:reefer", "van35_bev"])
+        cmp = api.compare(case["case_id"], api.CompareRequest(
+            shippers=ship, road_fleet={"truck18_diesel": 40, "van35_diesel": 40}, cst_fleet={k: 40 for k in cst_ids},
+            hubs=["hub_zurich_zentrum_nord"], runtime_s=6))
+        print(f"warm: {case['case_id']} compare: best = {cmp['best']}, CST may charge CHF {cmp['mainhaul_max_vs_today']:.1f}/EUP "
+              f"({time.time() - t0:.0f} s, cached={cmp['cached']})")
 
 
 if __name__ == "__main__":
