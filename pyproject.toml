@@ -1,0 +1,26 @@
+[project]
+name = "cst-last-mile"
+version = "0.1.0"
+description = "CST last-mile digital twin: normalized data model, live cost model and routing for the START Hack Zurich 2026 CST case"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "pydantic>=2.9",
+  "pyvrp>=0.10",
+  # fastapi 0.165 telemetry calls the pre-1.46 opentelemetry logs API
+  "opentelemetry-api<1.46",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools.packages.find]
+include = ["cst*"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"

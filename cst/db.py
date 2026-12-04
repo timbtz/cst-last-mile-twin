@@ -1,0 +1,111 @@
+"""Build the SQLite database from the raw CST data pack + mobitool + team assumptions.
+
+    uv run python -m cst.db            # (re)build data/cst.db
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+from cst import assumptions, equations
+from cst.ingest import datapack, mobitool
+from cst.sources import SOURCES
+
+ROOT = Path(__file__).resolve().parent.parent
+RAW = ROOT / "data" / "raw"
+DB_PATH = ROOT / "data" / "cst.db"
+SCHEMA = Path(__file__).with_name("schema.sql")
+
+PARAM_COLS = ["key", "label", "label_de", "value", "low", "high", "unit", "category", "origin", "source_id", "source_ref", "note"]
+
+
+def _insert(con: sqlite3.Connection, table: str, rows: list[dict], cols: list[str] | None = None) -> int:
+    if not rows:
+        return 0
+    cols = cols or list(rows[0].keys())
+    sql = f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})"
+    con.executemany(sql, [tuple(r.get(c) for c in cols) for r in rows])
+    return len(rows)
+
+
+def build(db_path: Path = DB_PATH, raw: Path = RAW) -> Path:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = db_path.with_suffix(".tmp.db")
+    tmp.unlink(missing_ok=True)
+    con = sqlite3.connect(tmp)
+    con.executescript(SCHEMA.read_text())
+    now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    log = []
+
+    _insert(con, "source", [dict(zip(["id", "title", "publisher", "date", "url", "note"], s)) for s in SOURCES])
+
+    sheets = datapack.load_sheets(raw / "cst_datapack")
+    s = sheets
+
+    def load(table, rows, sheet=None, cols=None):
+        n = _insert(con, table, rows, cols)
+        if sheet is not None:
+            log.append(dict(file=f"cst_datapack/{sheet.name}.csv", sha256=sheet.sha256(), table_name=table, rows=n, loaded_at=now))
+        return n
+
+    # vehicles: data pack rates + capacity assumptions
+    vehicles = datapack.vehicles(s["vehicles"])
+    assumptions.apply_vehicle_assumptions(vehicles)
+    load("vehicle_type", vehicles, s["vehicles"])
+
+    load("surcharge", datapack.surcharges(s["road"]), s["road"])
+    load("regulation", datapack.regulations(s["road"]), s["road"])
+    load("hub_rent", datapack.hub_rents(s["hub"]), s["hub"])
+    builds, build_params = datapack.hub_reference_builds(s["hub"])
+    load("hub_reference_build", builds, s["hub"])
+    load("handling_cost_component", datapack.handling_components(s["handling"]), s["handling"])
+    load("handling_rate", datapack.handling_rates(s["handling"]), s["handling"])
+
+    params = (datapack.system_parameters(s["system"]) + datapack.staff_parameters(s["staff"])
+              + datapack.fuel_parameters(s["road"]) + datapack.ev_energy_parameters(s["road"])
+              + datapack.handling_time_parameters(s["handling"]) + build_params)
+    load("parameter", params, None, PARAM_COLS)
+    log.append(dict(file="cst_datapack/*.csv", sha256="-", table_name="parameter", rows=len(params), loaded_at=now))
+
+    ef = datapack.emission_factors(s["staff"])
+    load("emission_factor", ef, s["staff"])
+    mob_path = raw / "mobitool" / "mobitool_goods_factors_tidy.csv"
+    mob = mobitool.emission_factors(mob_path)
+    _insert(con, "emission_factor", mob)
+    import hashlib
+    log.append(dict(file="mobitool/mobitool_goods_factors_tidy.csv", sha256=hashlib.sha256(mob_path.read_bytes()).hexdigest(),
+                    table_name="emission_factor", rows=len(mob), loaded_at=now))
+
+    # team assumptions (clearly flagged), equations, network, demand, scenarios
+    _insert(con, "parameter", assumptions.PARAMETERS, PARAM_COLS)
+    _insert(con, "equation", [dict(key=e.key, title=e.title, latex=e.latex, description=e.description,
+                                   output_unit=e.unit, category=e.category, inputs_json=json.dumps(e.inputs),
+                                   source_ref=e.source_ref) for e in equations.REGISTRY])
+    _insert(con, "scenario", assumptions.SCENARIOS)
+    _insert(con, "scenario_modifier", assumptions.SCENARIO_MODIFIERS)
+
+    _insert(con, "ingest_log", log)
+    con.commit()
+    con.close()
+    tmp.replace(db_path)
+    return db_path
+
+
+def connect(db_path: Path = DB_PATH) -> sqlite3.Connection:
+    if not db_path.exists():
+        build(db_path)
+    con = sqlite3.connect(db_path, check_same_thread=False)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+if __name__ == "__main__":
+    path = build()
+    con = connect(path)
+    for (t,) in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"):
+        n = con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+        print(f"{t:26} {n:5d}")
+    print(f"-> {path}", file=sys.stderr)

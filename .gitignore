@@ -1,0 +1,15 @@
+# CST data pack: usage restricted to the hackathon, never publish (see data/raw/cst_datapack/0_README.csv)
+data/
+*.db
+*.sqlite
+*.pdf
+# local clone of the public reference demo (style reference only)
+_reference/
+# python / tooling
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+node_modules/
+.env
