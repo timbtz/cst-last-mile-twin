@@ -4,8 +4,10 @@
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
+import math
 import random
 import sqlite3
 import threading
@@ -16,7 +18,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from cst import assumptions, cases, constraints, db, model, network, retail, routing, scenario
+from cst import assumptions, cases, constraints, db, design, model, network, retail, routing, scenario
 from cst.equations import REGISTRY
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -440,6 +442,111 @@ def scenario_case_bundling(case_id: str, req: BundlingRequest):
     if cache.exists():
         return {**json.loads(cache.read_text()), "cached": True}
     out = scenario.bundling(I, con, case_id, fleet_ids=req.fleet, runtime_s=req.runtime_s)
+    RUNS.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(out))
+    return {**out, "cached": False}
+
+
+OBJECTIVE_LATEX = (r"\max\ \Pi = \sum_{i \in S} p_i\,q_i \;-\; \sum_{k}\big(c^{km}_k D_k + c^{h}_k T_k\big) \;-\; C_{feeder}"
+                   r" \;-\; c_{h}\, Q \;-\; \sum_{j \in O}\big(R_j + a\, I_j\big) \;-\; X\, Q")
+
+
+@app.get("/api/graph")
+def graph_view(shippers: str | None = None, k: int = 4):
+    """The model's graph: suppliers, consolidation hub, CST hubs, candidate warehouses, customers by segment,
+    candidate edges (k nearest neighbours + depot links) with distance and drive time per vehicle profile."""
+    con, I = state()
+    P = I.params
+    ship = [x for x in (shippers.split(",") if shippers else design.default_shippers(con)) if x]
+    stops, prices = design.build_stops(I, con, ship, P["design.price_discount"])
+    segs = design._segments_summary(con, ship, stops, prices, P["design.price_discount"])
+    hubs, micro = design.cst_hubs(con, P), design.candidate_sites(con, P)
+    customers = []
+    for s_ in stops:
+        customers.append({"id": s_.id, "name": s_.name, "lat": s_.lat, "lon": s_.lon, "segment": (s_.shipper or "").split("+")[0],
+                          "segments": (s_.shipper or "").split("+"), "eup": s_.eup, "kg_per_eup": s_.kg, "window": list(s_.window),
+                          "service_min": s_.service_min, "revenue_chf": s_.prize_chf, "temp_class": s_.temp_class})
+    circ = P["geo.circuity"]
+    v_van, v_bike = P["route.speed_city_kmh"], P["route.speed_bike_kmh"]
+    edges, seen = [], set()
+    pts = [(c["id"], (c["lat"], c["lon"])) for c in customers]
+    for cid, a_ in pts:
+        near = sorted(((design._km(a_, b_), oid) for oid, b_ in pts if oid != cid), key=lambda t: t[0])[:k]
+        for d, oid in near:
+            key_ = tuple(sorted((cid, oid)))
+            if key_ in seen:
+                continue
+            seen.add(key_)
+            km = d * circ
+            edges.append({"from": cid, "to": oid, "km": km, "min_van": 60 * km / v_van, "min_bike": 60 * km / v_bike, "kind": "customer"})
+    for dep in hubs + micro:
+        near = sorted(((design._km((dep["lat"], dep["lon"]), b_), oid) for oid, b_ in pts), key=lambda t: t[0])[:k * 2]
+        for d, oid in near:
+            km = d * circ
+            edges.append({"from": dep["id"], "to": oid, "km": km, "min_van": 60 * km / v_van, "min_bike": 60 * km / v_bike, "kind": "depot"})
+    fleet = routing.fleet_from_inputs(I, design.DEFAULT_FLEET)
+    vehicles = []
+    for f in fleet:
+        allowed = sorted({seg for c in customers for seg in c["segments"]
+                          if not (c["temp_class"] in routing.CHILLED and not f.reefer)
+                          and min(f.capacity_eup, math.floor(2 * f.payload_kg / max(c["kg_per_eup"], 1)) / 2) >= 0.5})
+        vehicles.append({"id": f.vehicle_id, "label": f.label, "capacity_eup": f.capacity_eup, "payload_kg": f.payload_kg,
+                         "speed_kmh": f.speed_kmh, "c_km": f.c_km, "c_h": f.c_h, "reefer": f.reefer, "co2_kg_km": f.co2_kg_per_km,
+                         "segments_allowed": allowed})
+    suppliers = [dict(r) for r in con.execute(
+        f"""SELECT n.id, n.label AS name, n.lat, n.lon, GROUP_CONCAT(s.id) AS segs FROM shipper s JOIN node n ON n.id = s.origin_node
+            WHERE s.id IN ({','.join('?' * len(ship))}) GROUP BY n.id""", ship)]
+    for x in suppliers:
+        x["segments"] = x.pop("segs").split(",")
+    ch = con.execute("SELECT id, label AS name, lat, lon FROM node WHERE id='hub_haerkingen'").fetchone()
+    return {"segments": segs, "suppliers": suppliers, "consolidation_hub": dict(ch) if ch else None,
+            "cst_hubs": hubs, "candidates": micro, "customers": customers, "edges": edges, "vehicles": vehicles,
+            "objective": {"latex": OBJECTIVE_LATEX, "terms": [
+                {"key": "revenue", "label": "revenue of served customers (price p_i × pallets q_i)", "sign": "+"},
+                {"key": "routing", "label": "tours: km × c_km + hours × c_h (data-pack rates incl. driver)", "sign": "-"},
+                {"key": "feeder", "label": "feeder e-trucks CST hub → micro-hubs", "sign": "-"},
+                {"key": "handling", "label": "handling per pallet (3 steps, +1 at a micro-hub)", "sign": "-"},
+                {"key": "depot_rent", "label": "rent of opened depots R_j", "sign": "-"},
+                {"key": "depot_capital", "label": "capital: annuity a × investment I_j", "sign": "-"},
+                {"key": "mainhaul", "label": "main haul X per pallet", "sign": "-"}]},
+            "notes": ["Customer locations: OpenStreetMap; volumes, windows, service times and prices: assumptions.",
+                      "Supermarkets default to 04:00–07:00 and 30 min per delivery; Kreis 1 from 05:00 and Kreis 4 from 05:30 for motor vehicles.",
+                      "Distances: straight line × circuity; the live map snaps the solved tours to real streets."]}
+
+
+class DesignRequest(BaseModel):
+    shippers: list[str] | None = None
+    vehicles: dict[str, int] | None = None
+    candidate_ids: list[str] | None = None
+    max_depots: int = Field(4, ge=1, le=8)
+    budget_chf: float = Field(3_000_000, ge=0)
+    horizon_years: float = Field(10, ge=1, le=40)
+    price_discount: float = Field(0.10, ge=0, le=0.5)
+    runtime_s: float = Field(3.0, ge=1, le=20)
+    segment_overrides: dict[str, dict] | None = None
+    overrides: dict[str, float] = Field(default_factory=dict)   # any model parameter, e.g. mainhaul.price_chf_eup
+
+
+@app.post("/api/design")
+def network_design(req: DesignRequest):
+    """Which depots to open, which customers to serve, which tours: PyVRP inside a greedy location search."""
+    con, I = state()
+    for vid in (req.vehicles or {}):
+        if vid.partition(":")[0] not in I.vehicles:
+            raise HTTPException(422, f"unknown vehicle {vid}")
+    key = hashlib.sha256(json.dumps([req.model_dump(), sorted(I.params.items()), _data_version], sort_keys=True,
+                                    default=str).encode()).hexdigest()[:16]
+    cache = RUNS / f"design_{key}.json"
+    if cache.exists():
+        return {**json.loads(cache.read_text()), "cached": True}
+    unknown = [k for k in req.overrides if k not in I.params]
+    if unknown:
+        raise HTTPException(422, f"unknown parameter(s): {unknown}")
+    if req.overrides:
+        I = dataclasses.replace(I, params={**I.params, **req.overrides})
+    out = design.design(I, con, shippers=req.shippers, vehicles=req.vehicles, candidate_ids=req.candidate_ids,
+                        max_depots=req.max_depots, budget_chf=req.budget_chf, horizon_years=req.horizon_years,
+                        price_discount=req.price_discount, runtime_s=req.runtime_s, segment_overrides=req.segment_overrides)
     RUNS.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(out))
     return {**out, "cached": False}

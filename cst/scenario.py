@@ -27,6 +27,9 @@ HUBS = [
 ]
 DIST_HUB = "hub_zurich_zentrum_nord"
 CASE_ID = "zurich"
+# Motor-vehicle access by district (docs/research/zurich-context-and-demand.md §2): old-town pedestrian zones
+# in Kreis 1 from 05:00 (parameter city.motor_access_h), Kreis 4 night-driving ban until 05:30.
+ACCESS_DISTRICTS = {"kreis_4": 5.5}
 RC_PER_EUP = 2
 
 
@@ -125,15 +128,18 @@ def routing_instance(con: sqlite3.Connection, shippers: list[str], *, bundle: bo
     overlapping windows are merged into one stop (the case's step 2: shared addresses)."""
     hub = con.execute("SELECT * FROM node WHERE id=?", (DIST_HUB,)).fetchone()
     depot = routing.Place(hub["id"], hub["label"], hub["lat"], hub["lon"])
-    q = f"""SELECT d.*, n.label AS name, n.lat, n.lon, s.temp_class, s.kg_per_rc FROM demand d JOIN node n ON n.id = d.customer_node
+    q = f"""SELECT d.*, n.label AS name, n.lat, n.lon, n.attrs_json, s.temp_class, s.kg_per_rc FROM demand d JOIN node n ON n.id = d.customer_node
             JOIN shipper s ON s.id = d.shipper_id WHERE d.shipper_id IN ({','.join('?' * len(shippers))})
             ORDER BY d.customer_node, d.window_start"""
     # City access rules (old-town zones 05:00, Kreis 4 05:30) apply to the routed vans as they do to the
     # baseline trucks; applied to all vehicles here (conservative for cargo bikes, which are exempt).
     access = con.execute("SELECT value FROM parameter WHERE key='city.motor_access_h'").fetchone()[0]
+    floor = {**ACCESS_DISTRICTS, "kreis_1": access}
     stops: list[routing.Stop] = []
     for r in con.execute(q, shippers):
-        w = (max(_h(r["window_start"]), access), _h(r["window_end"]))
+        district = json.loads(r["attrs_json"] or "{}").get("district") if "attrs_json" in r.keys() else None
+        w0 = max(_h(r["window_start"]), floor.get(district, 0.0))
+        w = (min(w0, _h(r["window_end"]) - 0.25), _h(r["window_end"]))
         eup = r["eup_per_day"]
         kg = r["kg_per_rc"] * RC_PER_EUP
         if bundle and stops and stops[-1].id.split("@")[0] == r["customer_node"] and stops[-1].window[0] < w[1] and w[0] < stops[-1].window[1]:
@@ -146,7 +152,8 @@ def routing_instance(con: sqlite3.Connection, shippers: list[str], *, bundle: bo
             prev.shipper = f"{prev.shipper}+{r['shipper_id']}"
             continue
         stops.append(routing.Stop(f"{r['customer_node']}@{r['window_start']}", r["name"], r["lat"], r["lon"], eup=eup, kg=kg,
-                                  service_min=r["service_min"], window=w, shipper=r["shipper_id"], temp_class=r["temp_class"]))
+                                  service_min=r["service_min"], window=w, shipper=r["shipper_id"], temp_class=r["temp_class"],
+                                  district=district))
     return depot, stops
 
 
@@ -518,3 +525,9 @@ def bundling(I, con: sqlite3.Connection, case_id: str, *, fleet_ids: dict[str, i
     return {"case_id": case_id, "order": order, "steps": steps, "hub": depot.id,
             "note": "Chain cost per pallet excludes the main haul; handling (3 steps) and hub space are identical in both columns, "
                     "so the gap is the effect of sharing tours. All tours solved with PyVRP."}
+
+
+def access_floor(con: sqlite3.Connection, district: str | None) -> float:
+    """Earliest motor-vehicle delivery for a district (Kreis 1 old town 05:00, Kreis 4 05:30, else none)."""
+    access = con.execute("SELECT value FROM parameter WHERE key='city.motor_access_h'").fetchone()[0]
+    return {**ACCESS_DISTRICTS, "kreis_1": access}.get(district, 0.0)

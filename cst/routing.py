@@ -47,6 +47,9 @@ class Stop(Place):
     window: tuple[float, float] = (0.0, 7.0)   # hours of day
     shipper: str | None = None
     temp_class: str = "ambient"
+    prize_chf: float | None = None   # revenue if served; with required=False the solver may skip the stop
+    required: bool = True
+    district: str | None = None
 
 
 @dataclass
@@ -107,7 +110,14 @@ def auto_order_eup(stops: list[Stop], fleet: list[FleetType], max_order_eup: flo
     return max(0.5, min(max_order_eup, *caps))
 
 
-def _split_orders(stops: list[Stop], order_eup: float) -> list[tuple[Stop, float, float]]:
+def per_stop_order_eup(stop: Stop, fleet: list[FleetType], max_order_eup: float = 6.0) -> float:
+    """Largest order the biggest suitable vehicle can carry for this stop (½-EUP steps, capped)."""
+    caps = [min(f.capacity_eup, math.floor(2 * f.payload_kg / max(stop.kg, 1)) / 2) for f in fleet
+            if not (stop.temp_class in CHILLED and not f.reefer)]
+    return max(0.5, min(max_order_eup, max(caps, default=0.5)))
+
+
+def _split_orders(stops: list[Stop], order_eup: float | dict[str, float]) -> list[tuple[Stop, float, float]]:
     """Split each customer's demand into orders of at most `order_eup` pallets (same address).
 
     A 2-pallet bakery can then be served by two cargo-bike trips or one van; service time is
@@ -116,9 +126,10 @@ def _split_orders(stops: list[Stop], order_eup: float) -> list[tuple[Stop, float
     """
     out = []
     for s in stops:
-        k = max(1, math.ceil(s.eup / order_eup - 1e-9))
+        size = order_eup[s.id] if isinstance(order_eup, dict) else order_eup
+        k = max(1, math.ceil(s.eup / size - 1e-9))
         for j in range(k):
-            eup = min(order_eup, s.eup - j * order_eup)
+            eup = min(size, s.eup - j * size)
             out.append((s, eup, s.service_min / k))
     return out
 
@@ -126,7 +137,7 @@ def _split_orders(stops: list[Stop], order_eup: float) -> list[tuple[Stop, float
 def solve(depot: Place | list[Place], stops: list[Stop], fleet: list[FleetType], *,
           km_matrix: list[list[float]] | None = None, circuity: float = 1.3,
           runtime_s: float = 2.0, seed: int = 1, order_eup: float | None = None,
-          fleet_by_depot: dict[str, list[FleetType]] | None = None) -> RoutingResult:
+          fleet_by_depot: dict[str, list[FleetType]] | None = None, order_mode: str = "min") -> RoutingResult:
     """Solve the last mile from one depot, or from several (multi-depot: each fleet type is available at
     every depot with `count` vehicles, or per depot via `fleet_by_depot`; the solver decides which hub
     serves which customer)."""
@@ -138,7 +149,10 @@ def solve(depot: Place | list[Place], stops: list[Stop], fleet: list[FleetType],
     places: list[Place] = [*depots, *stops]
     km = km_matrix or circuity_matrix(places, circuity)
     if order_eup is None:
-        order_eup = auto_order_eup(stops, fleet)
+        # 'min': every order fits every vehicle (lets cargo bikes take half-pallets of a bigger drop);
+        # 'per_stop': orders sized for the largest suitable vehicle (keeps big supermarket drops few orders)
+        order_eup = ({s.id: per_stop_order_eup(s, fleet) for s in stops} if order_mode == "per_stop"
+                     else auto_order_eup(stops, fleet))
     orders = _split_orders(stops, order_eup)
     stop_index = {s.id: i + nd for i, s in enumerate(stops)}     # index into places / km
 
@@ -171,10 +185,12 @@ def solve(depot: Place | list[Place], stops: list[Stop], fleet: list[FleetType],
     for s, eup, service in orders:
         slots = int(round(eup * SLOTS_PER_EUP))
         chilled = s.temp_class in CHILLED
+        prize = int(round((s.prize_chf or 0) * (eup / s.eup if s.eup else 1) * MICRO))
         m.add_client(stop_locs[s.id], delivery=[slots, int(round(s.kg * eup)), slots if chilled else 0],
                      pickup=[int(round(s.pickup_eup * eup / s.eup * SLOTS_PER_EUP)) if s.eup else 0, 0, 0],
                      service_duration=int(round(service * 60)),
-                     tw_early=int(s.window[0] * 3600), tw_late=int(s.window[1] * 3600), name=s.id)
+                     tw_early=int(s.window[0] * 3600), tw_late=int(s.window[1] * 3600),
+                     prize=prize, required=s.required, name=s.id)
 
     for (speed, hw), prof in profiles.items():
         for a, i in loc_place:

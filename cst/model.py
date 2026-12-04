@@ -234,7 +234,7 @@ def evaluate(I: Inputs, overrides: dict[str, float] | None = None, choices: dict
 
     # ---------------- hub chain: CST container -> funicular -> distribution hub -> last mile
     # pallets reach the distribution hub after loading, funicular transit, container unload and cross-dock
-    arrive_hub = ready + (h_step + t_f + h_step + h_step) / 60
+    arrive_hub = ready + (h_step + t_f + h_step + h_step) / 60 + P.get("funicular.outage_h", 0.0)
     lm_start = max(P["route.lastmile_start_h"], arrive_hub)
     stem_km = P["geo.hub_to_area_km"]
     lm_motor = I.vehicles[ch["lastmile_vehicle"]]["vehicle_class"] != "cargobike"
@@ -264,6 +264,9 @@ def evaluate(I: Inputs, overrides: dict[str, float] | None = None, choices: dict
     e_hub = t.rec("emissions.hub_kg_per_eup", e_main + lm["co2_kg"] / q, None, mainhaul=e_main)
 
     warnings = road["warnings"] + lm["warnings"]
+    if P.get("funicular.outage_h", 0.0) > 0:
+        warnings.append(f"Funicular outage: pallets reach the city hub {P['funicular.outage_h']:g} h late "
+                        f"(last mile starts {int(lm_start):02d}:{int(round(lm_start % 1 * 60)):02d}).")
     if q > Q_night:
         warnings.append(f"Demand {q:.0f} EUP exceeds what one funicular direction delivers before {lm_start:.1f} h ({Q_night:.0f} EUP).")
 

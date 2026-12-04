@@ -37,5 +37,16 @@ def main() -> None:
               f"({time.time() - t0:.0f} s, cached={cmp['cached']})")
 
 
+def warm_designs() -> None:
+    """Default network design (the configurator's first view) and a cheaper-main-haul variant."""
+    for ov in ({}, {"mainhaul.price_chf_eup": 10.0}):
+        t0 = time.time()
+        r = api.network_design(api.DesignRequest(overrides=ov))
+        b = r["best"]
+        print(f"warm: design {ov or 'default'}: depots {[d['name'] for d in b['depots']]}, served {b['served']}, "
+              f"profit/day CHF {b['profit_day']:.0f} ({time.time() - t0:.0f} s, cached={r['cached']})")
+
+
 if __name__ == "__main__":
     main()
+    warm_designs()

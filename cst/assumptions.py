@@ -107,6 +107,16 @@ PARAMETERS = [
     p("network.value_of_time_chf_eup_h", "Shipper value of time", 2.0, "CHF/(EUP·h)", "network", 0, 15,
       "Generalized cost = CHF + value of time × hours. 0 = pure cost."),
 
+    # ----- network design (which depots, which customers) and digital-twin events
+    p("design.microhub_capex_chf", "Micro-hub fit-out (racks, ramps, charging)", 250000, "CHF per site", "design", 50000, 1000000,
+      "One-off investment to equip a rented warehouse, logistics site or parking level as a micro-hub."),
+    p("design.cst_hub_capex_chf", "Last-mile fit-out inside a CST city hub", 1000000, "CHF per hub", "design", 200000, 5000000,
+      "Sorting area, dock equipment and fleet charging for the last-mile operator; the CST hub itself is CST's investment."),
+    p("design.price_discount", "Price discount vs today's direct-road cost", 0.10, "share", "design", 0.0, 0.30,
+      "Customers pay what their delivery costs today minus this discount (willingness-to-pay anchor)."),
+    p("funicular.outage_h", "Funicular outage before the morning wave", 0, "h", "funicular", 0, 6,
+      "Digital-twin event: pallets reach the city hub this many hours later."),
+
     # ----- main haul (the unknown) and emissions
     p("mainhaul.price_chf_eup", "Assumed main-haul price", 25, "CHF/EUP", "result", 0, 120,
       "Free variable: the model also returns the maximum CST can charge."),
@@ -163,6 +173,8 @@ SCENARIOS = [
     dict(id="road_pricing_20", label="Road prices +20 %", description="Road pricing / tolls raise the variable km cost of road vehicles by 20 %."),
     dict(id="morning_peak", label="Morning peak", description="Delivery by 09:00 in the morning peak: line haul ×1.7, city 20 km/h (TomTom Zurich 2025)."),
     dict(id="night_ban", label="Non-food freight (night ban)", description="Goods not exempt from the 22:00–05:00 ban for vehicles > 3.5 t (e.g. pharma): trucks leave at 05:00."),
+    dict(id="demand_peak", label="Demand peak +50 %", description="Digital-twin event: 50 % more pallets and stops on the same day (e.g. before holidays)."),
+    dict(id="funicular_outage", label="Funicular outage (3 h)", description="Digital-twin event: the funicular stops for 3 hours overnight; pallets reach the city hub late."),
     dict(id="bundled_shippers", label="Bakery + produce bundled", description="Case step 2: a fruit and vegetable wholesaler joins; heavier pallets, shared stops."),
 ]
 
@@ -180,6 +192,9 @@ SCENARIO_MODIFIERS = [
     dict(scenario_id="bundled_shippers", target="parameter", selector="demand.stops_per_day", field="value", value=14, note=None),
     dict(scenario_id="bundled_shippers", target="parameter", selector="demand.kg_per_eup", field="value", value=374, note="20 EUP bakery @250 kg + 14 EUP produce @550 kg"),
     dict(scenario_id="night_ban", target="parameter", selector="road.night_ban_applies", field="value", value=1, note="Non-food freight (e.g. pharma)"),
+    dict(scenario_id="demand_peak", target="parameter", selector="demand.eup_per_day", field="value", value=30, note="+50 % of the base 20"),
+    dict(scenario_id="demand_peak", target="parameter", selector="demand.stops_per_day", field="value", value=15, note="+50 % of the base 10"),
+    dict(scenario_id="funicular_outage", target="parameter", selector="funicular.outage_h", field="value", value=3, note=None),
 ]
 
 
