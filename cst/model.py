@@ -88,13 +88,20 @@ class Trace:
 # ------------------------------------------------------------------ building blocks
 
 
-def handling_per_step(I: Inputs, level: float, include_building: bool) -> float:
+def handling_per_step(I: Inputs, level: float, include_building: bool, wage_index: float = 1.0) -> float:
     total = 0.0
     for c in I.handling_components:
         if c["is_building"] and not include_building:
             continue
-        total += c["low_chf_eup"] + level * (c["high_chf_eup"] - c["low_chf_eup"])
+        v = c["low_chf_eup"] + level * (c["high_chf_eup"] - c["low_chf_eup"])
+        total += v * (wage_index if c["id"] == "staff_direct" else 1.0)
     return total
+
+
+def wage_adjusted_fix(P: dict, fix: float) -> float:
+    """Fixed hourly rate with the driver share scaled by the wage index (1.0 = data pack)."""
+    s = P.get("labour.driver_share_of_fix", 0.6)
+    return fix * (1 - s + s * P.get("labour.wage_index", 1.0))
 
 
 def var_rate(I: Inputs, P: dict, veh: dict, price_factor: float) -> float:
@@ -115,7 +122,7 @@ def route(t: Trace, scope: str, I: Inputs, P: dict, veh_id: str, *, q: float, n:
     cap = min(veh["capacity_eup"], math.floor(2 * 1000 * veh["payload_t"] / kg) / 2)
     t.rec("vehicle.capacity_eup", cap, scope, floor=veh["capacity_eup"], payload_t=veh["payload_t"], kg_per_eup=kg)
     cvar = t.rec("vehicle.var_rate", var_rate(I, P, veh, price_factor), scope, base=veh["var_chf_per_km"], price_factor=price_factor)
-    cfix = veh["fix_chf_per_h"]
+    cfix = wage_adjusted_fix(P, veh["fix_chf_per_h"])
     warnings = []
     if cap < 0.5:
         warnings.append(f"{veh['label']}: even one roll container ({kg / 2:.0f} kg) exceeds the payload ({veh['payload_t']} t).")
@@ -180,7 +187,12 @@ def evaluate(I: Inputs, overrides: dict[str, float] | None = None, choices: dict
     ch = {k: v["default"] for k, v in assumptions.CHOICES.items()}
     ch.update(choices or {})
     t = Trace()
-    q, n = P["demand.eup_per_day"], P["demand.stops_per_day"]
+    q = P["demand.eup_per_day"]
+    # the jury's "pallets per stop" knob wins when it is set explicitly; otherwise stops come from their own slider
+    if overrides and "demand.pallets_per_stop" in overrides and "demand.stops_per_day" not in overrides:
+        P["demand.stops_per_day"] = max(1.0, q / max(1e-6, P["demand.pallets_per_stop"]))
+    n = P["demand.stops_per_day"]
+    P["demand.pallets_per_stop"] = q / n
 
     # data-pack identities (shown in the UI, checked in tests)
     t.rec("staff.hub.cost_chf_h", P["staff.hub.gross_salary_chf_year"] * (1 + P["staff.hub.employer_social_rate"]) / P["staff.hub.paid_hours_year"])
@@ -198,8 +210,9 @@ def evaluate(I: Inputs, overrides: dict[str, float] | None = None, choices: dict
     s_fuel = t.rec("road.fuel_surcharge", max(0, math.floor((diesel - P["road.fuel_table_base_chf_l"]) / P["road.fuel_table_step_chf_l"] + 0.5)) / 100)
 
     level = P["handling.cost_level"]
-    c_h_full = t.rec("handling.cost_per_step", handling_per_step(I, level, True), "full")
-    c_h_excl = t.rec("handling.cost_per_step", handling_per_step(I, level, False), "excl_building")
+    wi = P.get("labour.wage_index", 1.0)
+    c_h_full = t.rec("handling.cost_per_step", handling_per_step(I, level, True, wi), "full")
+    c_h_excl = t.rec("handling.cost_per_step", handling_per_step(I, level, False, wi), "excl_building")
 
     # ---------------- road chain: direct truck from the consolidation hub
     rv = I.vehicles[ch["road_vehicle"]]
@@ -334,3 +347,75 @@ def volume_curve(I: Inputs, overrides: dict | None = None, choices: dict | None 
         out.append({"eup_per_day": vq, **{k: r["results"][k] for k in
                     ("road_cost_per_eup", "hub_cost_excl_mainhaul_per_eup", "mainhaul_max_per_eup", "road_on_time", "hub_on_time")}})
     return out
+
+
+# ------------------------------------------------------------------ break-even (handbook question 1)
+
+def _crossing(xs: list[float], ys: list[float], level: float) -> float | None:
+    """First x where the piecewise-linear curve crosses `level` (None if it never does in range)."""
+    for (x0, y0), (x1, y1) in zip(zip(xs, ys), zip(xs[1:], ys[1:])):
+        if (y0 - level) == 0:
+            return x0
+        if (y0 - level) * (y1 - level) < 0:
+            return x0 + (level - y0) * (x1 - x0) / (y1 - y0)
+    return None
+
+
+def breakeven(I: Inputs, overrides: dict | None = None, choices: dict | None = None, target_x: float | None = None) -> dict:
+    """Under which conditions is the extra handling recovered? Sweeps pallets per stop, distance between
+    stops and daily volume; reports where X_max = 0 (handling recovered by the last mile alone) and where
+    X_max = target_x (the chain beats the truck at that main-haul price)."""
+    ov = dict(overrides or {})
+    base = evaluate(I, ov, choices)
+    P = base["params"]
+    q, n = P["demand.eup_per_day"], P["demand.stops_per_day"]
+    pps = q / n
+    rho, kappa, A = P["geo.circuity"], P["geo.bhh_constant"], P["geo.service_area_km2"]
+    spacing = rho * kappa * math.sqrt(A / n)
+    X = P["mainhaul.price_chf_eup"] if target_x is None else target_x
+    level = P["handling.cost_level"]
+    wi = P.get("labour.wage_index", 1.0)
+    extra = P["handling.cst_container_unload_chf"] + handling_per_step(I, level, False, wi)
+
+    def run(o):
+        r = evaluate(I, {**ov, **o}, choices)["results"]
+        return r["road_cost_per_eup"], r["hub_cost_excl_mainhaul_per_eup"], r["mainhaul_max_per_eup"]
+
+    sweeps = {
+        "pallets_per_stop": ([0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8],
+                             lambda v: {"demand.stops_per_day": max(1.0, q / v)}),
+        "stop_spacing_km": ([0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0],
+                            lambda v: {"geo.service_area_km2": n * (v / (rho * kappa)) ** 2}),
+        "eup_per_day": ([5, 10, 20, 40, 80, 150, 300, 600, 1200],
+                        lambda v: {"demand.eup_per_day": v, "demand.stops_per_day": max(1.0, v / pps)}),
+    }
+    curves, thresholds = {}, {}
+    for key, (xs, mk) in sweeps.items():
+        pts = []
+        for v in xs:
+            road, chain, xmax = run(mk(v))
+            pts.append({"x": v, "road": road, "chain": chain, "x_max": xmax})
+        curves[key] = pts
+        ys = [p["x_max"] for p in pts]
+        thresholds[key] = {"recovered_at": _crossing(xs, ys, 0.0), "competitive_at": _crossing(xs, ys, X),
+                           "better_when": "above" if ys[-1] > ys[0] else "below"}
+
+    def phrase(key, unit, fmt):
+        t = thresholds[key]
+        v = t["competitive_at"]
+        if v is None:
+            ok = all(p["x_max"] >= X for p in curves[key])
+            return f"{'at any' if ok else 'at no'} {unit} in the tested range"
+        return f"{'≥' if t['better_when'] == 'above' else '≤'} {fmt(v)} {unit}"
+
+    answer = (f"At a main-haul price of CHF {X:.0f} per pallet the hub chain beats the direct truck with "
+              f"{phrase('pallets_per_stop', 'pallets per stop', lambda v: f'{v:.1f}')}, "
+              f"{phrase('stop_spacing_km', 'km between stops', lambda v: f'{v:.1f}')} and "
+              f"{phrase('eup_per_day', 'pallets per day', lambda v: f'{v:.0f}')} (other inputs at their current values); "
+              f"the extra handling to recover is CHF {extra:.2f} per pallet.")
+    return {"base": {"road_cost_per_eup": base["results"]["road_cost_per_eup"],
+                     "hub_cost_excl_mainhaul_per_eup": base["results"]["hub_cost_excl_mainhaul_per_eup"],
+                     "mainhaul_max_per_eup": base["results"]["mainhaul_max_per_eup"],
+                     "pallets_per_stop": pps, "stop_spacing_km": spacing, "eup_per_day": q},
+            "target_x": X, "extra_handling_chf_per_eup": extra, "curves": curves, "thresholds": thresholds,
+            "answer": answer}

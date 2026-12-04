@@ -337,6 +337,17 @@ def traffic_profile():
             "hours": [{"hour": h, "kmh": round(assumptions.traffic_kmh(h), 1)} for h in range(24)]}
 
 
+class BreakevenRequest(EvalRequest):
+    target_x: float | None = None
+
+
+@app.post("/api/breakeven")
+def breakeven(req: BreakevenRequest):
+    """Handbook question 1: under which conditions is the extra handling recovered?"""
+    I, ov = _resolve(req)
+    return model.breakeven(I, ov, req.choices, req.target_x)
+
+
 @app.post("/api/rebuild")
 def rebuild():
     """Re-run the CSV -> SQLite ingestion (e.g. after updating assumptions)."""

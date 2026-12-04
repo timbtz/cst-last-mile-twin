@@ -243,9 +243,11 @@ def fleet_from_inputs(I, vehicle_ids: dict[str, int], *, speed_kmh: dict[str, fl
         v = I.vehicles[vid]
         reefer = variant == "reefer"
         f = reefer_factor if reefer else 1.0
+        share, wi = I.params.get("labour.driver_share_of_fix", 0.6), I.params.get("labour.wage_index", 1.0)
+        fix = v["fix_chf_per_h"] * (1 - share + share * wi)
         out.append(FleetType(vehicle_id=key, label=v["label"] + (" (refrigerated)" if reefer else ""), count=count,
                              capacity_eup=v["capacity_eup"], payload_kg=v["payload_t"] * 1000,
-                             c_km=v["var_chf_per_km"] * f, c_h=v["fix_chf_per_h"] * f,
+                             c_km=v["var_chf_per_km"] * f, c_h=fix * f,
                              speed_kmh=speeds[v["vehicle_class"]], shift=shift, reefer=reefer, max_shift_h=max_shift_h,
                              co2_kg_per_km=I.emission_factors.get(vid) or 0.0))
     return out
