@@ -380,7 +380,9 @@ def _segments_summary(con, shippers, stops, prices, discount) -> list[dict]:
         out.append({"id": sid, "label": rows[sid]["label"], "case_id": rows[sid]["case_id"], "temp_class": rows[sid]["temp_class"],
                     "window": [min(s.window[0] for s in ss), max(s.window[1] for s in ss)],
                     "service_min": sum(s.service_min for s in ss) / len(ss), "customers": len({s.id.split('@')[0] for s in ss}),
-                    "eup_per_day": sum(s.eup for s in ss), "today_cost_per_eup": prices.get(sid, 0.0),
+                    # each shipper's own volume (merged stops at shared addresses carry several shippers' pallets)
+                    "eup_per_day": con.execute("SELECT SUM(eup_per_day) FROM demand WHERE shipper_id=?", (sid,)).fetchone()[0] or 0.0,
+                    "today_cost_per_eup": prices.get(sid, 0.0),
                     "price_per_eup": prices.get(sid, 0.0) * (1 - discount)})
     return out
 
