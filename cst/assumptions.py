@@ -28,8 +28,10 @@ PARAMETERS = [
     # ----- geography
     p("geo.road_distance_km", "Road distance consolidation hub → city area", 70, "km", "geo", 50, 120,
       "Härkingen → Zurich: 66.8–72.8 km (free-flow routing).", origin=R, source_ref="docs/research/zurich-context-and-demand.md#1"),
-    p("geo.funicular_distance_km", "Funicular distance consolidation hub → distribution hub", 72, "km", "geo", 40, 80,
-      "CST first section Härkingen–Zurich is ~70–75 km (Sachplan); the data pack's reference is 50 km.", origin=R, source_ref="docs/research/zurich-context-and-demand.md#1"),
+    p("geo.funicular_distance_km", "Funicular distance Härkingen → Zürich Zentrum Nord", 62, "km", "geo", 40, 80,
+      "Measured along the SUG corridor centreline (web/data/geo/switzerland.json); the whole first section incl. "
+      "Niederbipp/Neuendorf is ~70–75 km; the data pack's reference is 50 km.", origin=R,
+      source_ref="Sachplan Verkehr, Teil Unterirdischer Gütertransport (2025) via switzerland.json"),
     p("geo.service_area_km2", "Delivery area", 7, "km²", "geo", 1, 90,
       "Pilot corridor Kreis 5 → 4 → 1 (densest food-service districts)."),
     p("geo.circuity", "Road circuity factor (road km / straight-line km)", 1.3, "–", "geo", 1.1, 1.6),
@@ -151,7 +153,7 @@ CHOICES = {
 SCENARIOS = [
     dict(id="base", label="Base case", description="Data pack values and team defaults."),
     dict(id="a1_works", label="Road works on the A1", description="Construction on the motorway section: +90 min line-haul delay for trucks."),
-    dict(id="a1_closed", label="A1 closed Härkingen–Zurich", description="Network what-if: the A1 corridor is closed; road traffic detours, rail and CST keep running."),
+    dict(id="a1_closed", label="A1 closed (Wiggertal–Birrfeld)", description="Network what-if: one A1 section is closed; trucks detour via Lucerne, rail and CST keep running."),
     dict(id="road_pricing_20", label="Road prices +20 %", description="Road pricing / tolls raise the variable km cost of road vehicles by 20 %."),
     dict(id="morning_peak", label="Morning peak", description="Delivery by 09:00 in the morning peak: line haul ×1.7, city 20 km/h (TomTom Zurich 2025)."),
     dict(id="night_ban", label="Non-food freight (night ban)", description="Goods not exempt from the 22:00–05:00 ban for vehicles > 3.5 t (e.g. pharma): trucks leave at 05:00."),
@@ -162,8 +164,8 @@ SCENARIO_MODIFIERS = [
     dict(scenario_id="a1_works", target="parameter", selector="road.linehaul_delay_min", field="value", value=90, note=None),
     dict(scenario_id="a1_works", target="edge", selector="corridor:hub_haerkingen|zurich|A1", field="time_add_min", value=90,
          note="Network view: the 90 min are spread over the A1 sections between Härkingen and Zurich."),
-    dict(scenario_id="a1_closed", target="edge", selector="corridor:hub_haerkingen|zurich|A1", field="closed", value=1,
-         note="Network view only: the A1 between Härkingen and Zurich is closed; traffic must detour."),
+    dict(scenario_id="a1_closed", target="edge", selector="between:jct_wiggertal|jct_birrfeld", field="closed", value=1,
+         note="Network view only: the A1 section Wiggertal–Birrfeld is closed; trucks detour via A2/Lucerne/A4."),
     dict(scenario_id="road_pricing_20", target="parameter", selector="road.price_factor", field="value", value=1.2, note=None),
     dict(scenario_id="morning_peak", target="parameter", selector="road.congestion_time_factor", field="value", value=1.7, note=None),
     dict(scenario_id="morning_peak", target="parameter", selector="route.speed_city_kmh", field="value", value=20, note=None),

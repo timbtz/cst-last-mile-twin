@@ -124,9 +124,12 @@ def routing_instance(con: sqlite3.Connection, shippers: list[str], *, bundle: bo
             JOIN shipper s ON s.id = d.shipper_id WHERE d.shipper_id IN ({','.join('?' * len(shippers))})
             ORDER BY d.customer_node, d.window_start"""
     kg_rc = {s["id"]: s["kg_per_rc"] for s in assumptions.SHIPPERS}
+    # City access rules (old-town zones 05:00, Kreis 4 05:30) apply to the routed vans as they do to the
+    # baseline trucks; applied to all vehicles here (conservative for cargo bikes, which are exempt).
+    access = con.execute("SELECT value FROM parameter WHERE key='city.motor_access_h'").fetchone()[0]
     stops: list[routing.Stop] = []
     for r in con.execute(q, shippers):
-        w = (_h(r["window_start"]), _h(r["window_end"]))
+        w = (max(_h(r["window_start"]), access), _h(r["window_end"]))
         eup = r["eup_per_day"]
         kg = kg_rc[r["shipper_id"]] * RC_PER_EUP
         if bundle and stops and stops[-1].id.split("@")[0] == r["customer_node"] and stops[-1].window[0] < w[1] and w[0] < stops[-1].window[1]:
@@ -161,6 +164,14 @@ def segments(con: sqlite3.Connection) -> list[dict]:
         out.append({"shipper": r["shipper_id"], "sector": r["sector"], "window": (_h(r["window_start"]), _h(r["window_end"])),
                     "drops": r["drops"], "eup": r["eup"], "kg_per_eup": sh["kg_per_rc"] * RC_PER_EUP,
                     "service_min": r["service_min"], "night_ban": sh["night_ban"], "vehicle": BASELINE_VEHICLE[r["sector"]]})
+    # Fair baseline: wholesalers ship vaccines (in cold boxes) on their regular morning pharmacy tour,
+    # so V1 adds volume to P1's first wave instead of running its own vans.
+    v1 = [x for x in out if x["shipper"] == "V1"]
+    p1 = sorted((x for x in out if x["shipper"] == "P1"), key=lambda x: x["window"])
+    if v1 and p1:
+        p1[0]["eup"] += sum(x["eup"] for x in v1)
+        p1[0]["shipper"] = "P1+V1"
+        out = [x for x in out if x["shipper"] != "V1"]
     return out
 
 

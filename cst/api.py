@@ -212,7 +212,7 @@ def scenario_zurich():
 
 
 class ZurichRouteRequest(BaseModel):
-    fleet: dict[str, int] = Field(default_factory=lambda: {"van35_bev": 30, "van35_bev:reefer": 25, "cargobike_bev": 20})
+    fleet: dict[str, int] = Field(default_factory=lambda: {"van35_bev": 60, "van35_bev:reefer": 30, "cargobike_bev": 40})
     shippers: list[str] = Field(default_factory=lambda: ["P1", "V1", "B1", "F1"])
     runtime_s: float = Field(20.0, ge=1, le=90)
     seed: int = 1

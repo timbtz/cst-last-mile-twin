@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>CST Last Mile Twin</title>
+  <meta name="description" content="A live cost model and digital twin for the CST case at START Hack Zürich 2026: does the hub chain beat the direct truck per pallet, and what may the main haul cost?">
+  <meta name="theme-color" content="#0a0f15" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f5f1" media="(prefers-color-scheme: light)">
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="assets/css/base.css">
+  <link rel="stylesheet" href="assets/css/sections.css">
+  <script type="module" src="src/main.js"></script>
+</head>
+<body>
+
+<nav class="nav" aria-label="Sections">
+  <a class="nav__brand" href="#top"><span class="nav__logo" aria-hidden="true"></span>CST&nbsp;Last&nbsp;Mile&nbsp;Twin</a>
+  <div class="nav__links">
+    <a href="#problem">Problem</a>
+    <a href="#givens">Givens</a>
+    <a href="#baseline">Baseline</a>
+    <a href="#constraints">Rules</a>
+    <a href="#chain">CST chain</a>
+    <a href="#model">Model</a>
+    <a href="#cost">Cost model</a>
+    <a href="#routing">Routing</a>
+    <a href="#verdict">Verdict</a>
+  </div>
+  <button class="btn btn--ghost btn--sm nav__theme" type="button" id="theme-toggle">Theme: auto</button>
+  <div class="nav__progress" aria-hidden="true"><span></span></div>
+</nav>
+
+<main>
+
+<!-- ───────────── 0 · Hero: Switzerland as a transport graph ───────────── -->
+<header class="hero" id="top">
+  <div class="wrap hero__grid">
+    <div class="hero__text">
+      <p class="kicker">CST case · START Hack Zürich 2026</p>
+      <h1 class="display">The last mile that makes the <span class="accent">system competitive</span></h1>
+      <p class="lead">Switzerland as a freight graph: trucks on congested motorways, trains on the rail network, and a freight funicular
+        that moves one pallet every two seconds. We model the whole chain to answer one question: <b>what may the main haul cost per pallet</b> so
+        the hub chain still beats the direct truck?</p>
+      <dl class="hero__kpis">
+        <div><dt>Direct truck</dt><dd class="num" data-kpi="road">…</dd><span class="hero__kpi-sub">per pallet, all-in</span></div>
+        <div><dt>Hub chain without main haul</dt><dd class="num" data-kpi="chain">…</dd><span class="hero__kpi-sub">handling, hub, last mile</span></div>
+        <div class="is-key"><dt>Max main-haul price</dt><dd class="num" data-kpi="xmax">…</dd><span class="hero__kpi-sub">what CST may charge</span></div>
+        <div><dt>CO₂e per pallet</dt><dd class="num" data-kpi="co2">…</dd><span class="hero__kpi-sub">truck → hub chain</span></div>
+      </dl>
+      <p class="note hero__note"><span class="tag tag--live">live model</span> Numbers come from the cost-model API with the data-pack values and
+        our flagged assumptions. Change them in the <a href="#cost">cost model</a>.</p>
+    </div>
+
+    <figure class="hero__stage panel" aria-label="Animated map of Switzerland with road, rail and CST links">
+      <canvas class="hero__canvas" role="img" aria-label="Simulated night: trucks wait for the night ban to end at 05:00, trains run, the freight funicular streams pallets to Zürich"></canvas>
+      <div class="hero__hud" aria-live="off"></div>
+      <div class="hero__mapfoot">
+        <div class="legend">
+          <span><i style="background:var(--road)"></i>road (motorway)</span>
+          <span><i style="background:var(--rail)"></i>rail</span>
+          <span><i style="background:var(--cst)"></i>CST funicular</span>
+          <span><i style="background:var(--lastmile);width:8px;height:8px;border-radius:50%"></i>last mile</span>
+          <span data-geo-source></span>
+          <span class="tag tag--illustrative">animation illustrative</span>
+        </div>
+        <div class="controls hero__controls" aria-label="Show layers"></div>
+        <div class="controls hero__scenarios" aria-label="What-if scenarios"></div>
+        <p class="hero__counts small muted"></p>
+      </div>
+    </figure>
+  </div>
+</header>
+
+<!-- ───────────── 1 · The problem ───────────── -->
+<section class="section" id="problem">
+  <div class="wrap">
+    <p class="kicker"><b>01</b> — The problem</p>
+    <h2 class="h2 reveal">Built for volume, not for speed</h2>
+    <p class="sub reveal">CST moves one container every two seconds, day and night, at a steady 36 km/h. The catch: the chain has
+      <b>two extra handling steps</b>, and on a clear road the truck is faster. The last mile has to make up for it.</p>
+    <div class="cards4" id="problem-cards"></div>
+    <div class="legend-box reveal" id="origin-legend"></div>
+  </div>
+</section>
+
+<!-- ───────────── 2 · The givens ───────────── -->
+<section class="section section--alt" id="givens">
+  <div class="wrap">
+    <p class="kicker"><b>02</b> — The givens</p>
+    <h2 class="h2 reveal">One data pack, normalised into a database</h2>
+    <p class="sub reveal">Nine spreadsheet tabs of rates, surcharges, rents, handling costs, funicular specs and emission factors were parsed
+      into a SQLite model. Every value keeps its <b>source cell</b> and an <b>origin label</b>, so CST data and our own assumptions never mix.</p>
+    <div class="panel givens" id="givens-panel">
+      <div class="panel__head">
+        <div class="tabs" role="tablist" aria-label="Data tables"></div>
+        <input class="givens__filter" type="search" placeholder="Filter rows…" aria-label="Filter rows">
+      </div>
+      <p class="panel__sub givens__caption"></p>
+      <div class="givens__table hscroll"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── 3 · Baseline: the direct truck (scrollytelling) ───────────── -->
+<section class="section" id="baseline">
+  <div class="wrap">
+    <p class="kicker"><b>03</b> — The baseline</p>
+    <h2 class="h2 reveal">The direct truck, step by step</h2>
+    <p class="sub reveal">The benchmark the hub chain has to beat: an 18-tonne truck loaded at the Härkingen consolidation hub drives straight to the
+      customers. Scroll through one morning; the formula panel shows each equation with the live numbers.</p>
+  </div>
+  <div class="wrap scrolly">
+    <div class="scrolly__steps">
+      <article class="step" data-step="load"><p class="step__n">1 / 7</p><h3>Load at the consolidation hub</h3>
+        <p>Pallets for Zürich are loaded at Härkingen. Both chains start here, so this handling step is the same in both.</p></article>
+      <article class="step" data-step="ban"><p class="step__n">2 / 7</p><h3>The night ban: who may drive?</h3>
+        <p>Goods vehicles over 3.5 t may not drive between 22:00 and 05:00. Fresh food is exempt, so the bakery truck can leave as soon as the
+          goods are ready. Pharma is not: its truck waits until 05:00, and the shops want their goods before 07:00.</p></article>
+      <article class="step" data-step="linehaul"><p class="step__n">3 / 7</p><h3>Line haul on the A1</h3>
+        <p>About an hour on the motorway at night. Later in the morning, congestion around the Baregg tunnel stretches the same trip.</p></article>
+      <article class="step" data-step="stops"><p class="step__n">4 / 7</p><h3>City stops before the deadline</h3>
+        <p>What is left of the window decides how many shops one truck can serve. The rest needs more trucks.</p></article>
+      <article class="step" data-step="cost"><p class="step__n">5 / 7</p><h3>Tour cost</h3>
+        <p>The data pack's formula: kilometres times the variable rate plus hours times the fixed rate, which already includes the driver.</p></article>
+      <article class="step" data-step="surcharge"><p class="step__n">6 / 7</p><h3>Surcharges</h3>
+        <p>Congestion and diesel fuel surcharges are added as a share of the freight cost, plus the night-work bonus.</p></article>
+      <article class="step" data-step="total"><p class="step__n">7 / 7</p><h3>Cost per pallet</h3>
+        <p>Everything divided by the pallets delivered. This is the number the hub chain has to beat.</p></article>
+    </div>
+    <div class="scrolly__stage">
+      <div class="panel stage">
+        <div class="panel__head"><h3>Härkingen → Zürich</h3><span class="tag tag--live">live model</span></div>
+        <div class="stage__map"></div>
+        <div class="stage__formula" aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── 4 · Constraints: the 24-hour clock ───────────── -->
+<section class="section section--alt" id="constraints">
+  <div class="wrap">
+    <p class="kicker"><b>04</b> — The rules</p>
+    <h2 class="h2 reveal">Who may drive when</h2>
+    <p class="sub reveal">The night driving ban, the 07:00 delivery deadline and the night-work rules shape the whole problem. The funicular
+      is not a road vehicle, and vans and cargo bikes up to 3.5 t may drive at night.</p>
+    <div class="clock-grid">
+      <div class="panel clock-panel"><svg class="clock" viewBox="-26 -26 472 472" role="img" aria-label="24-hour clock of driving rules"></svg></div>
+      <div class="panel clock-side">
+        <div class="panel__head"><h3>At <span class="num" data-clock-time>05:00</span></h3><span class="tag tag--cst">CST data</span></div>
+        <input class="slider" type="range" min="0" max="1439" step="5" value="300" aria-label="Time of day">
+        <div class="controls"><button class="btn btn--sm" type="button" data-clock-play>Play the night</button></div>
+        <ul class="clock-status"></ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── 5 · The CST chain ───────────── -->
+<section class="section" id="chain">
+  <div class="wrap">
+    <p class="kicker"><b>05</b> — The CST chain</p>
+    <h2 class="h2 reveal">Leg by leg against the truck</h2>
+    <p class="sub reveal">The same pallets on both chains. Each leg shows its time and its cost per pallet, straight from the model.
+      The main-haul price is the unknown: the gap between the two lanes is what CST may charge.</p>
+    <div class="panel chain-panel">
+      <div class="panel__head"><h3>Time and cost per pallet</h3><span class="tag tag--live">live model</span></div>
+      <div class="chain"></div>
+      <p class="note chain__note"></p>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── 6 · The model ───────────── -->
+<section class="section section--alt" id="model">
+  <div class="wrap">
+    <p class="kicker"><b>06</b> — Our approach</p>
+    <h2 class="h2 reveal">A graph, a database, and every equation in one place</h2>
+    <p class="sub reveal">Places are nodes, transport links are edges with mode, distance, time, capacity and what-if modifiers. The data lives
+      in a normalised SQLite schema, and every relationship the cost model uses is registered once, with its LaTeX, and evaluated with a trace.</p>
+
+    <h3 class="h3">The graph model</h3>
+    <div class="panel"><svg class="graph-model" viewBox="0 0 960 330" role="img" aria-label="Graph model of node and edge types"></svg></div>
+
+    <h3 class="h3">The data model</h3>
+    <div class="panel er-panel">
+      <div class="panel__head"><h3>SQLite schema</h3><span class="tag tag--plain">click a table</span></div>
+      <div class="er"></div>
+      <div class="er__rows hscroll"></div>
+    </div>
+
+    <h3 class="h3">The equations</h3>
+    <div class="equations"></div>
+  </div>
+</section>
+
+<!-- ───────────── 7 · Live cost model ───────────── -->
+<section class="section" id="cost">
+  <div class="wrap">
+    <p class="kicker"><b>07</b> — The live cost model</p>
+    <h2 class="h2 reveal">Move an assumption, the number moves with it</h2>
+    <p class="sub reveal">Every slider is a parameter from the database with its origin label. Pick a scenario, change the vehicles, or stress
+      any value. The answer to the case is the <b>maximum main-haul price per pallet</b>.</p>
+    <div class="cost">
+      <aside class="panel cost__controls">
+        <div class="panel__head"><h3>Assumptions</h3><button class="btn btn--ghost btn--sm" type="button" data-reset>Reset to data pack</button></div>
+        <div class="cost__scenarios controls" aria-label="Scenarios"></div>
+        <div class="cost__choices"></div>
+        <div class="cost__sliders"></div>
+      </aside>
+      <div class="cost__out">
+        <div class="kpis"></div>
+        <div class="panel">
+          <div class="panel__head"><h3>Cost per pallet, part by part</h3><span class="tag tag--live">live model</span></div>
+          <div class="breakdown"></div>
+          <ul class="warnings"></ul>
+        </div>
+        <div class="panel">
+          <div class="panel__head"><h3>What moves the answer most</h3><span class="tag tag--live">sensitivity</span></div>
+          <p class="panel__sub">Each bar sets one parameter to the low and high end of its range, all else fixed. Effect on the maximum main-haul price.</p>
+          <div class="tornado"></div>
+        </div>
+        <div class="panel">
+          <div class="panel__head"><h3>Scale: pallets per day</h3><span class="tag tag--live">volume curve</span></div>
+          <p class="panel__sub">Same drop size, more customers. Truck cost and hub-chain cost per pallet; the gap is the main-haul budget.</p>
+          <div class="volume"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── 8 · Routing ───────────── -->
+<section class="section section--alt" id="routing">
+  <div class="wrap">
+    <p class="kicker"><b>08</b> — Routing</p>
+    <h2 class="h2 reveal">Next: optimal tours with PyVRP</h2>
+    <p class="sub reveal">The cost model uses a continuous approximation of tour length. Next we replace it with real tours: a heterogeneous fleet
+      (e-vans, e-cargo bikes, e-trucks) leaving the Zürich hub, time windows before 07:00, capacities in pallets, solved with PyVRP on road
+      distances from OpenRouteService.</p>
+    <div class="routing">
+      <div class="panel routing__map"><div class="panel__head"><h3>Zürich delivery area</h3><span data-zurich-source></span></div>
+        <canvas class="zurich-canvas" role="img" aria-label="Map of Zürich districts and customer locations"></canvas>
+        <p class="small muted routing__caption"></p></div>
+      <div class="panel routing__spec">
+        <div class="panel__head"><h3>The VRP we will solve</h3><span class="tag tag--plain">coming next</span></div>
+        <div class="tex" data-tex="\min \sum_{k \in K} \Big( c^{fix}_{k} \cdot T_k + c^{km}_{k} \cdot D_k \Big)"></div>
+        <ul class="spec-list">
+          <li><b>Depot</b>: Zürich distribution hub, pallets arrive overnight by funicular</li>
+          <li><b>Clients</b>: shops, pharmacies and restaurants with demand in pallets or roll containers</li>
+          <li><b>Time windows</b>: before 07:00 (bakery), pharmacy opening, restaurant prep</li>
+          <li><b>Fleet</b>: e-vans 3.5 t, e-cargo bikes (1 pallet), e-trucks 18 t; rates from the data pack</li>
+          <li><b>Multi-trip</b>: vehicles reload at the hub between tours</li>
+          <li><b>Backhaul</b>: empties and returns go back up the funicular</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── 9 · Verdict ───────────── -->
+<section class="section" id="verdict">
+  <div class="wrap">
+    <p class="kicker"><b>09</b> — The verdict</p>
+    <h2 class="h2 reveal">What the whole chain can afford</h2>
+    <div class="verdict"></div>
+  </div>
+</section>
+
+<!-- ───────────── 10 · Sources ───────────── -->
+<section class="section section--alt" id="sources">
+  <div class="wrap">
+    <p class="kicker"><b>10</b> — Sources and method</p>
+    <h2 class="h2 reveal">Where every number comes from</h2>
+    <div class="cards2">
+      <div class="panel"><div class="panel__head"><h3>Sources</h3></div><ul class="sources"></ul></div>
+      <div class="panel"><div class="panel__head"><h3>Data use and method</h3></div>
+        <p class="note">The CST data pack may only be used for this hackathon. It is not published with this site's code and is deleted after
+          the event. Values from it are labelled <span class="tag tag--cst">CST data</span> with their sheet and cell.</p>
+        <p class="note">Our own assumptions are labelled <span class="tag tag--assumption">assumption</span> and have a range; the sensitivity
+          chart shows how much each one moves the answer. Values from public sources are labelled
+          <span class="tag tag--research">research</span>; computed values <span class="tag tag--derived">derived</span>.</p>
+        <p class="note">System boundary (data pack): both chains start at the consolidation hub; the road chain is a direct truck from there to the
+          customer; the hub chain is consolidation hub → freight funicular → distribution hub → last mile. The pre-carriage is excluded.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap footer__inner">
+    <span>CST Last Mile Twin · START Hack Zürich 2026</span>
+    <span class="muted small">Prototype. Data pack © Cargo sous terrain, hackathon use only.</span>
+  </div>
+</footer>
+
+</body>
+</html>

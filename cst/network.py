@@ -58,7 +58,35 @@ class Graph:
             nodes.setdefault(c["id"], {**c, "kind": "city"})
         edges = [Edge(e["id"], e["mode"], e["from"], e["to"], float(e["distance_km"]), e.get("name", ""),
                       e.get("status", "existing"), e.get("coords", [])) for e in d["edges"]]
+        edges += access_edges(nodes, edges)
         return cls(nodes, edges)
+
+
+def _km(a: dict, b: dict) -> float:
+    R = 6371.0088
+    p1, p2 = math.radians(a["lat"]), math.radians(b["lat"])
+    dp, dl = p2 - p1, math.radians(b["lon"] - a["lon"])
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * R * math.asin(math.sqrt(h))
+
+
+def access_edges(nodes: dict[str, dict], edges: list[Edge], circuity: float = 1.3) -> list[Edge]:
+    """Schematic road access for CST hubs that have no road edge: link each to its nearest road node.
+
+    Without these, goods could ride the funicular into a Zurich hub but never reach the city by road.
+    """
+    road_nodes = {x for e in edges if e.mode in ("road", "access") for x in (e.a, e.b)}
+    targets = [m for m in road_nodes if nodes[m].get("kind") == "city"]
+    out = []
+    # Only city-distribution hubs get access roads (hub -> its city). Collection hubs along the line are
+    # intermediate stops; giving them road links would let paths hop between hubs and skip the funicular.
+    for nid, n in nodes.items():
+        if n.get("kind") == "distribution_hub" and nid not in road_nodes and targets:
+            near = min(targets, key=lambda m: _km(n, nodes[m]))
+            out.append(Edge(f"access_{nid}", "access", nid, near, round(_km(n, nodes[near]) * circuity, 2),
+                            "Access (schematic)", "schematic",
+                            [[n["lon"], n["lat"]], [nodes[near]["lon"], nodes[near]["lat"]]]))
+    return out
 
 
 def mode_rates(P: dict, vehicles: dict, ef: dict) -> dict[str, dict]:
@@ -69,7 +97,8 @@ def mode_rates(P: dict, vehicles: dict, ef: dict) -> dict[str, dict]:
     fuel = 1 + P["road.apply_fuel_surcharge"] * 0.08 + P["road.apply_congestion_surcharge"] * 0.0728
     road_chf = (semi["var_chf_per_km"] * P["road.price_factor"] + semi["fix_chf_per_h"] / v_road) * fuel / eup
     return {
-        "road": {"chf_km": road_chf, "h_km": 1 / v_road, "co2_km": (ef.get("semi40_diesel") or 0) / eup},
+        "road": {"chf_km": road_chf, "h_km": P["road.congestion_time_factor"] / v_road,
+                 "co2_km": (ef.get("semi40_diesel") or 0) / eup},
         "rail": {"chf_km": P["network.rail_chf_per_eup_km"], "h_km": 1 / P["network.rail_speed_kmh"],
                  "co2_km": P["network.rail_kg_co2e_per_eup_km"]},
         "cst": {"chf_km": P["mainhaul.price_chf_eup"] / P["geo.funicular_distance_km"], "h_km": 1 / P["funicular.speed_kmh"],
@@ -149,62 +178,74 @@ def modifiers_from_scenario(con, scenario_id: str | None) -> list[dict]:
 
 def shortest(g: Graph, origin: str, P: dict, rates: dict, *, allowed: set[str], modifiers: list[dict] | None = None,
              cst_status: set[str] | None = None) -> dict[str, dict]:
-    """Generalized-cost Dijkstra from origin (entering by road) to every node, arriving by road."""
-    cst_status = cst_status or {"planned_first_section", "planned_network", "existing"}
+    """Generalized-cost Dijkstra over (node, mode) states.
+
+    Fair accounting: every chain loads once at the origin and unloads once at the destination, so
+    the search may start in any allowed mode at the origin and finish in any mode at a node;
+    only intermediate mode changes (e.g. truck -> rail terminal -> rail) pay a handling step.
+    Hub access roads ('access') are usable from every mode at road rates.
+    """
+    cst_status = cst_status if cst_status is not None else {"planned_first_section", "planned_network", "existing"}
     eff = _edge_effects(g.edges, modifiers or [])
     vot = P["network.value_of_time_chf_eup_h"]
     h_cost = P["network.transfer_chf_eup"]
     h_time = P["handling.time_per_step_min"] / 60
 
-    adj: dict[tuple[str, str], list[tuple[tuple[str, str], Edge]]] = {}
+    adj: dict[tuple[str, str], list[tuple[tuple[str, str], Edge, str]]] = {}
     for e in g.edges:
-        if e.mode not in allowed or eff[e.id]["closed"] or (e.mode == "cst" and e.status not in cst_status):
+        if eff[e.id]["closed"] or (e.mode == "cst" and e.status not in cst_status):
             continue
-        for u, v in ((e.a, e.b), (e.b, e.a)):
-            adj.setdefault((u, e.mode), []).append(((v, e.mode), e))
+        layers = allowed if e.mode == "access" else ({e.mode} & allowed)
+        rate_mode = "road" if e.mode == "access" else e.mode
+        for m in layers:
+            for u, v in ((e.a, e.b), (e.b, e.a)):
+                adj.setdefault((u, m), []).append(((v, m), e, rate_mode))
     modes_at: dict[str, set[str]] = {}
-    for (u, m) in adj:
-        modes_at.setdefault(u, set()).add(m)
+    for (u, m), lst in adj.items():
+        if any(e.mode != "access" for _, e, _ in lst):
+            modes_at.setdefault(u, set()).add(m)
 
-    start = (origin, "road")
-    best = {start: (0.0, 0.0, 0.0, 0.0)}          # gen cost, chf, hours, co2
+    best: dict[tuple, tuple] = {}
     prev: dict[tuple, tuple] = {}
-    pq = [(0.0, start)]
+    pq = []
+    for m in modes_at.get(origin, set()) | ({"road"} & allowed):
+        best[(origin, m)] = (0.0, 0.0, 0.0, 0.0)
+        heapq.heappush(pq, (0.0, (origin, m)))
     while pq:
-        gc, s = heapq.heappop(pq)
-        if gc > best[s][0] + 1e-12:
+        gc, s_ = heapq.heappop(pq)
+        if gc > best[s_][0] + 1e-12:
             continue
-        _, chf, hrs, co2 = best[s]
-        node, mode = s
+        _, chf, hrs, co2 = best[s_]
+        node, mode = s_
         steps = []
-        for (t, e) in adj.get(s, []):
+        for (t, e, rm) in adj.get(s_, []):
             x = eff[e.id]
-            r = rates[mode]
+            r = rates[rm]
             dt = e.km * r["h_km"] * x["time_factor"] + x["time_add_min"] / 60
             dc = e.km * r["chf_km"] * x["cost_factor"]
             steps.append((t, dc, dt, e.km * r["co2_km"], e.id))
-        for m2 in modes_at.get(node, set()) | {"road"}:           # mode change (handling step) at this node
-            if m2 != mode and m2 in allowed:
+        for m2 in modes_at.get(node, set()):                  # intermediate mode change = one handling step
+            if m2 != mode:
                 steps.append(((node, m2), h_cost, h_time, 0.0, f"transfer:{mode}->{m2}"))
         for (t, dc, dt, de, via) in steps:
             cand = (gc + dc + vot * dt, chf + dc, hrs + dt, co2 + de)
             if t not in best or cand[0] < best[t][0] - 1e-12:
                 best[t] = cand
-                prev[t] = (s, via)
+                prev[t] = (s_, via)
                 heapq.heappush(pq, (cand[0], t))
 
-    out = {}
+    out: dict[str, dict] = {}
     for (node, mode), (gc, chf, hrs, co2) in best.items():
-        if mode != "road" or node == origin:
+        if node == origin or (node in out and out[node]["gen_cost"] <= gc):
             continue
-        path, s = [], (node, mode)
-        while s in prev:
-            s0, via = prev[s]
+        path, st = [], (node, mode)
+        while st in prev:
+            st0, via = prev[st]
             path.append(via)
-            s = s0
+            st = st0
         path.reverse()
         out[node] = {"gen_cost": gc, "chf_per_eup": chf, "hours": hrs, "co2_kg_per_eup": co2, "path": path,
-                     "modes": sorted({g_mode for g_mode in (_mode_of(g, p) for p in path) if g_mode})}
+                     "modes": sorted({m for m in (_mode_of(g, p) for p in path) if m and m != "access"})}
     return out
 
 
@@ -216,23 +257,43 @@ def _mode_of(g: Graph, step: str) -> str | None:
 
 def compare(g: Graph, origin: str, P: dict, vehicles: dict, ef: dict, *, modifiers: list[dict] | None = None,
             cst_status: set[str] | None = None) -> dict:
+    """Per destination city: best road-only chain vs best chain overall, plus break-even values."""
     rates = mode_rates(P, vehicles, ef)
-    road = shortest(g, origin, P, rates, allowed={"road"}, modifiers=modifiers)
-    multi = shortest(g, origin, P, rates, allowed=set(MODES), modifiers=modifiers, cst_status=cst_status)
+    kw = dict(modifiers=modifiers, cst_status=cst_status)
+    road = shortest(g, origin, P, rates, allowed={"road"}, **kw)
+    multi = shortest(g, origin, P, rates, allowed=set(MODES), **kw)
+    via_cst = shortest(g, origin, P, rates, allowed={"cst"}, **kw)
+    via_rail = shortest(g, origin, P, rates, allowed={"road", "rail"}, **kw)
+    vot = P["network.value_of_time_chf_eup_h"]
+    cst_rate = rates["cst"]["chf_km"]
+    km_by_id = {e.id: e.km for e in g.edges}
     rows, flows = [], {}
     for node, n in g.nodes.items():
-        if node == origin or node not in road and node not in multi:
+        if node == origin or n.get("kind") != "city" or (node not in road and node not in multi):
             continue
         r, m = road.get(node), multi.get(node)
-        winner = "road"
-        if m and (not r or m["gen_cost"] < r["gen_cost"] - 1e-9) and any(x != "road" for x in m["modes"]):
-            winner = "+".join(x for x in m["modes"] if x != "road") or "road"
+        non_road = [x for x in (m or {}).get("modes", []) if x != "road"]
+        winner = "+".join(non_road) if m and non_road and (not r or m["gen_cost"] < r["gen_cost"] - 1e-9) else "road"
         chosen = m if winner != "road" else r
         for step in (chosen or {}).get("path", []):
             if not step.startswith("transfer:"):
                 flows[step] = flows.get(step, 0) + 1
+        alts = [a for a in (via_cst.get(node), via_rail.get(node) if via_rail.get(node) and "rail" in via_rail[node]["modes"] else None) if a]
+        alt = min(alts, key=lambda a: a["gen_cost"]) if alts else None
+        be = {}
+        if r and alt:
+            gap = alt["gen_cost"] - r["gen_cost"]                      # > 0: road still ahead
+            be["road_delay_min_to_switch"] = (60 * gap / vot) if vot > 0 and gap > 0 else (0.0 if gap <= 0 else None)
+            be["road_cost_factor_to_switch"] = ((alt["gen_cost"] - vot * r["hours"]) / r["chf_per_eup"]) if r["chf_per_eup"] else None
+        c = via_cst.get(node)
+        if r and c:
+            cst_km = sum(km_by_id.get(step, 0) for step in c["path"] if g.mode_by_id.get(step) == "cst")
+            if cst_km:
+                rest = c["gen_cost"] - cst_rate * cst_km                # everything except the main-haul charge
+                be["mainhaul_max_chf_per_eup"] = (r["gen_cost"] - rest) * P["geo.funicular_distance_km"] / cst_km
+                be["cst_km"] = cst_km
         rows.append({"node": node, "name": n.get("name", node), "kind": n.get("kind"), "road": r, "multimodal": m,
-                     "winner": winner,
+                     "via_cst": c, "winner": winner, "breakeven": be,
                      "saving_chf_per_eup": (r["chf_per_eup"] - m["chf_per_eup"]) if r and m else None})
     rows.sort(key=lambda x: (x["winner"] == "road", x["name"]))
     return {"origin": origin, "rates": rates, "destinations": rows, "edge_flows": flows}

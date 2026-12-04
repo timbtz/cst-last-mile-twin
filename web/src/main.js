@@ -1,0 +1,105 @@
+/**
+ * Entry point: theme, nav, reveal, shared model state, and lazy start of each
+ * section (each isolated: one failing section never breaks the page).
+ */
+import { $, $$, html } from './lib/dom.js';
+import { initTheme } from './lib/theme.js';
+import { initState, state } from './lib/state.js';
+import { initHero } from './viz/hero.js';
+import { initProblem } from './viz/problem.js';
+import { initGivens } from './viz/givens.js';
+import { initBaseline } from './viz/baseline.js';
+import { initClock } from './viz/clock.js';
+import { initChain } from './viz/chain.js';
+import { initModel } from './viz/model.js';
+import { initCost } from './viz/cost.js';
+import { initRouting } from './viz/routing.js';
+import { initVerdict } from './viz/verdict.js';
+
+/* ── KaTeX: render every [data-tex]; fall back to raw TeX if the CDN fails ── */
+export function renderTex(root = document) {
+  for (const el of $$('[data-tex]', root)) {
+    if (el.dataset.rendered === el.dataset.tex) continue;
+    if (window.katex) {
+      el.classList.remove('tex--raw');
+      window.katex.render(el.dataset.tex, el, { displayMode: !el.classList.contains('tex--inline'), throwOnError: false });
+      el.dataset.rendered = el.dataset.tex;
+    } else {
+      el.textContent = el.dataset.tex;      // raw fallback; re-rendered once KaTeX arrives
+      el.classList.add('tex--raw');
+    }
+  }
+}
+window.renderTex = renderTex;
+
+function initReveal() {
+  const io = new IntersectionObserver(entries => {
+    for (const e of entries) if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); }
+  }, { rootMargin: '0px 0px -8% 0px' });
+  $$('.reveal').forEach(el => io.observe(el));
+}
+
+function initNav() {
+  const bar = $('.nav__progress span');
+  const links = $$('.nav__links a');
+  const sections = links.map(a => $(a.getAttribute('href')));
+  let ticking = false;
+  const onScroll = () => {
+    ticking = false;
+    const h = document.documentElement;
+    bar.style.width = `${(h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight)) * 100}%`;
+    const y = window.innerHeight * 0.35;
+    let active = -1;
+    sections.forEach((s, i) => { if (s && s.getBoundingClientRect().top < y) active = i; });
+    links.forEach((a, i) => a.classList.toggle('is-active', i === active));
+    if (active >= 0) links[active].scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  };
+  window.addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
+  onScroll();
+}
+
+function fail(selector, err) {
+  console.error(`[${selector}]`, err);
+  const host = $(`${selector} .wrap`) || $(selector);
+  if (host) html('div', { class: 'error-box', text: `This section could not load: ${err.message}` }, host);
+}
+
+/** Start a section once, shortly before it scrolls into view. */
+function lazy(selector, fn) {
+  const el = $(selector);
+  if (!el) return;
+  const io = new IntersectionObserver(([e]) => {
+    if (!e.isIntersecting) return;
+    io.disconnect();
+    Promise.resolve().then(() => fn(el)).catch(err => fail(selector, err));
+  }, { rootMargin: '600px 0px' });
+  io.observe(el);
+}
+
+async function boot() {
+  initTheme($('#theme-toggle'));
+  renderTex();
+  initReveal();
+  initNav();
+  try {
+    await initState();
+  } catch (err) {
+    fail('#top', new Error(`model API not reachable (${err.message}). Start it with: uv run uvicorn cst.api:app --port 8650`));
+  }
+  initHero($('#top')).catch(err => fail('#top', err));
+  if (!state.meta) return;
+  lazy('#problem', initProblem);
+  lazy('#givens', initGivens);
+  lazy('#baseline', initBaseline);
+  lazy('#constraints', initClock);
+  lazy('#chain', initChain);
+  lazy('#model', initModel);
+  lazy('#cost', initCost);
+  lazy('#routing', initRouting);
+  lazy('#verdict', initVerdict);
+}
+
+// KaTeX is a classic `defer` script and may finish after this module; boot does not need it immediately.
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });
+else boot();
+window.addEventListener('load', () => renderTex(), { once: true });
