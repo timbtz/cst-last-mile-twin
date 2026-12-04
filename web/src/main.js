@@ -6,12 +6,16 @@ import { $, $$, html } from './lib/dom.js';
 import { initTheme } from './lib/theme.js';
 import { initState, state } from './lib/state.js';
 import { initHero } from './viz/hero.js';
-import { initProblem } from './viz/problem.js';
+import { initHeroCity } from './viz/hero-city.js';
+import { initWalkthrough, originLegend } from './viz/walkthrough.js';
 import { initGivens } from './viz/givens.js';
-import { initBaseline } from './viz/baseline.js';
+import { initCase } from './viz/case.js';
+import { initDerive } from './viz/derive.js';
+import { initQuestions } from './viz/questions.js';
+import { initOperations } from './viz/operations.js';
+import { initPilot } from './viz/pilot.js';
 import { initClock } from './viz/clock.js';
 import { initConstraints, initVehicleMatrix } from './viz/constraints.js';
-import { initChain } from './viz/chain.js';
 import { initModel } from './viz/model.js';
 import { initCost } from './viz/cost.js';
 import { initRouting } from './viz/routing.js';
@@ -77,8 +81,26 @@ function lazy(selector, fn) {
   io.observe(el);
 }
 
+/** Tab rows that switch between sibling views of one section ([data-views] > button[data-view="id"]). */
+function initViews() {
+  for (const tabs of $$('[data-views]')) {
+    const buttons = $$('button[data-view]', tabs);
+    const pick = id => buttons.forEach(b => {
+      const on = b.dataset.view === id;
+      b.setAttribute('aria-selected', String(on));
+      const view = document.getElementById(b.dataset.view);
+      if (view) view.hidden = !on;
+    });
+    buttons.forEach(b => b.addEventListener('click', () => pick(b.dataset.view)));
+    const fromHash = () => { const b = buttons.find(x => `#${x.dataset.view}` === location.hash); if (b) pick(b.dataset.view); };
+    window.addEventListener('hashchange', fromHash);
+    fromHash();
+  }
+}
+
 async function boot() {
   initTheme($('#theme-toggle'));
+  initViews();
   renderTex();
   initReveal();
   initNav();
@@ -87,18 +109,25 @@ async function boot() {
   } catch (err) {
     fail('#top', new Error(`model API not reachable (${err.message}). Start it with: uv run uvicorn cst.api:app --port 8650`));
   }
-  initHero($('#top')).catch(err => fail('#top', err));
   if (!state.meta) return;
-  lazy('#problem', initProblem);
+  initHeroCity($('#top')).catch(err => fail('#top', err));
+  originLegend($('#origin-legend'));
+  // The Switzerland network (road, rail, funicular) is context: it starts when its <details> is opened.
+  const net = $('#network');
+  net?.addEventListener('toggle', () => { if (net.open) initHero(net).catch(err => fail('#network', err)); }, { once: true });
+  lazy('#story', initWalkthrough);
   lazy('#givens', initGivens);
-  lazy('#baseline', initBaseline);
+  lazy('#case', initCase);
   lazy('#constraints', initClock);
   lazy('#constraints', initConstraints);
   lazy('#constraints', initVehicleMatrix);
-  lazy('#chain', initChain);
+  lazy('#formulas', initDerive);
   lazy('#model', initModel);
   lazy('#cost', initCost);
   lazy('#routing', initRouting);
+  lazy('#questions', initQuestions);
+  lazy('#operations', initOperations);
+  lazy('#pilot', initPilot);
   lazy('#verdict', initVerdict);
 }
 

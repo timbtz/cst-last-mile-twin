@@ -54,13 +54,7 @@
   .hero__hud .status { font-size: 11px; padding: 3px 7px; }
 }
 
-/* ───────────────────────── Problem cards + legend ───────────────────────── */
-.problem-card { display: flex; flex-direction: column; gap: 6px; }
-.problem-card .big { font-size: clamp(30px, 3.4vw, 44px); font-weight: 600; letter-spacing: -.02em; line-height: 1; margin-top: 14px; }
-.problem-card .big small { font-size: .45em; color: var(--muted); font-weight: 500; letter-spacing: 0; margin-left: 4px; }
-.problem-card h3 { margin-top: 10px; }
-.problem-card .tag { align-self: flex-start; margin-top: auto; }
-.problem-card p { margin-bottom: 14px !important; }
+/* ───────────────────────── Honesty-label legend ───────────────────────── */
 .legend-box { margin-top: 28px; display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; font-size: 14px; color: var(--muted); }
 .legend-box b { color: var(--text); font-weight: 500; margin-right: 4px; }
 
@@ -80,53 +74,9 @@
 .tbl .lbl small { display: block; color: var(--faint); font-weight: 400; font-size: 12px; }
 .givens__table { max-height: 560px; overflow: auto; }
 
-/* ───────────────────────── Scrollytelling ───────────────────────── */
-.scrolly { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(20px, 4vw, 56px); }
-.step { min-height: 72vh; display: flex; flex-direction: column; justify-content: center; opacity: .28; transition: opacity .4s var(--ease); }
-.step.is-active { opacity: 1; }
-.step h3 { font-size: clamp(24px, 2.6vw, 32px); letter-spacing: -.02em; margin: 0 0 10px; }
-.step p { color: var(--muted); margin: 0; max-width: 44ch; }
-.step__n { font: 500 12px var(--mono); color: var(--accent); margin: 0 0 8px !important; }
-.scrolly__stage { position: relative; }
-.stage { position: sticky; top: 88px; }
-.stage__map svg { width: 100%; height: auto; }
-.stage__formula { min-height: 210px; border-top: 1px solid var(--line); margin-top: 10px; padding-top: 12px; }
-.stage__formula h4 { margin: 0; font-size: 15px; }
-.stage__formula .tex { font-size: 15px; }
+/* ───────────────────────── Formula panels (scrollytelling lives in story.css) ───────────────────────── */
 .formula-vals { font: 12px/1.7 var(--mono); color: var(--muted); display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 14px; }
 .formula-vals b { color: var(--text); font-weight: 500; }
-.corridor .road-bg { stroke: var(--road); stroke-width: 1.5; fill: none; opacity: .18; }
-.corridor .road { stroke: var(--road); stroke-width: 3; fill: none; opacity: .5; }
-.corridor .road.is-hot { opacity: 1; stroke-width: 4; }
-.corridor .cst { stroke: var(--cst); stroke-width: 2; fill: none; stroke-dasharray: 2 4; opacity: .6; }
-.corridor .land { fill: var(--land); stroke: var(--land-line); }
-.corridor .lake { fill: var(--lake); stroke: var(--lake-line); stroke-width: .6; }
-.corridor .hub { fill: var(--cst); stroke: var(--surface); stroke-width: 2; }
-.corridor .city-dot { fill: var(--surface); stroke: var(--city); stroke-width: 1.2; }
-.corridor text { font: 500 11px var(--mono); fill: var(--text-2); }
-.corridor .stop { fill: var(--road); opacity: 0; transition: opacity .4s var(--ease); }
-.corridor .stop.is-on { opacity: .9; }
-.corridor .stop.is-late { fill: var(--bad); }
-.corridor .truck { fill: var(--road); }
-.corridor path, .corridor circle, .corridor rect { vector-effect: non-scaling-stroke; }
-.corridor.is-zoomed text { font-size: 2.2px; }
-.stage__badge { position: absolute; top: 10px; left: 10px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; padding: 5px 10px; font: 600 13px var(--mono); color: var(--text); pointer-events: none; }
-@media (max-width: 900px) {
-  .scrolly { grid-template-columns: minmax(0, 1fr); }
-  .scrolly__stage { order: -1; position: sticky; top: 96px; z-index: 5; }
-  .stage { position: relative; top: 0; }
-  .stage { padding: 10px 12px; }
-  .stage .panel__head { display: none; }
-  .stage__map svg { height: 26vh; width: 100%; }
-  .stage__map > p { display: none; }
-  .stage__formula { min-height: 0; max-height: 22vh; overflow: auto; margin-top: 6px; padding-top: 6px; }
-  .stage__formula .tex { font-size: 12px; margin: 6px 0; }
-  .stage__formula > p.small { display: none; }
-  .step { min-height: 75vh; justify-content: flex-end; padding-bottom: 6vh; }
-  .step > * { background: var(--overlay); }
-  .step { background: transparent; }
-  .step h3, .step p { position: relative; z-index: 6; }
-}
 
 /* ───────────────────────── Clock ───────────────────────── */
 .clock-grid { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 16px; align-items: start; }
@@ -144,28 +94,6 @@
 .clock-status li .status { flex: none; min-width: 92px; text-align: center; }
 .slider { width: 100%; accent-color: var(--accent); margin: 12px 0 4px; }
 @media (max-width: 900px) { .clock-grid { grid-template-columns: minmax(0, 1fr); } }
-
-/* ───────────────────────── Chain lanes ───────────────────────── */
-.chain { margin-top: 14px; display: grid; gap: 22px; }
-.lane__head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
-.lane__head h4 { margin: 0; font-size: 16px; }
-.lane__head .num { font: 600 15px var(--mono); }
-.lane__legs { display: flex; gap: 4px; min-height: 92px; }
-.leg { border-radius: 10px; padding: 10px 11px; min-width: 112px; background: var(--surface-2); border: 1px solid var(--line); display: flex; flex-direction: column; justify-content: space-between; gap: 6px; overflow: hidden; transition: flex-grow .5s var(--ease); }
-.leg h5 { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.25; }
-.leg .leg__v { font: 12px/1.4 var(--mono); color: var(--muted); }
-.leg .leg__v b { color: var(--text); font-weight: 500; }
-.leg--road { border-color: color-mix(in srgb, var(--road) 55%, transparent); background: color-mix(in srgb, var(--road) 9%, var(--surface)); }
-.leg--cst { border-color: color-mix(in srgb, var(--cst) 55%, transparent); background: color-mix(in srgb, var(--cst) 10%, var(--surface)); }
-.leg--hub { border-color: var(--line-strong); }
-.leg--lm { border-color: color-mix(in srgb, var(--lastmile) 55%, transparent); background: color-mix(in srgb, var(--lastmile) 9%, var(--surface)); }
-.leg--unknown { border-style: dashed; }
-.chain__axis { font: 11px var(--mono); color: var(--faint); display: flex; justify-content: space-between; }
-.chain__note { margin-top: 18px; }
-@media (max-width: 760px) {
-  .lane__legs { flex-direction: column; min-height: 0; }
-  .leg { flex: none !important; }
-}
 
 /* ───────────────────────── Graph model, ER, equations ───────────────────────── */
 .graph-model { width: 100%; height: auto; }
@@ -290,7 +218,6 @@
 .hero__whatif .tag { margin-right: 6px; vertical-align: 1px; }
 .tag--sm { padding: 3px 6px; font-size: 10px; }
 .tabs--sm button { padding: 4px 10px; font-size: 12px; }
-.corridor.is-zoomed .city-dot { r: 0.9px; }
 @media (max-width: 700px) {
   .sched, .tornado, .volume { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .sched__svg, .tornado svg, .volume svg { min-width: 600px; }

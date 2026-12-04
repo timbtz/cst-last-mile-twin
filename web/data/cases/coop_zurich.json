@@ -59,7 +59,8 @@
    "Baseline 'direct trucks' = the state before 26.06.2025 (trucks Schafisheim -> city via A1, about 30 km). Today's real baseline is rail + truck from Hardfeld; compare CST against both.",
    "upstream_flows cover only the Zurich-city share and only named sites (about 37% of the volume); the rest (fruit and vegetables, beverages, brand suppliers) reaches Schafisheim from many suppliers and is not modelled.",
    "Store list = OSM inside the city boundary: supermarkets (incl. food halls of 4 Coop City stores), Coop Pronto and Coop to go. Excluded: Coop Vitality pharmacies (first case, supplied by pharma wholesale), Coop restaurants, fuel pumps, Coop City non-food floors (folded into the food-hall drop). Shops sharing an address (e.g. Coop + Coop to go at Stauffacher) are separate customers; merge them as shared-address stops.",
-   "Stores by district [supermarkets, convenience]: kreis_1 [6, 4], kreis_2 [4, 2], kreis_3 [6, 0], kreis_4 [4, 5], kreis_5 [4, 2], kreis_6 [4, 1], kreis_7 [3, 1], kreis_8 [4, 0], kreis_9 [9, 5], kreis_10 [5, 3], kreis_11 [8, 5], kreis_12 [3, 1]"
+   "Stores by district [supermarkets, convenience]: kreis_1 [6, 4], kreis_2 [4, 2], kreis_3 [6, 0], kreis_4 [4, 5], kreis_5 [4, 2], kreis_6 [4, 1], kreis_7 [3, 1], kreis_8 [4, 0], kreis_9 [9, 5], kreis_10 [5, 3], kreis_11 [8, 5], kreis_12 [3, 1]",
+   "R1 night_ban set to 0 (fresh-food exemption, VRV Art. 91a lit. g)."
   ]
  },
  "sites": [
@@ -325,7 +326,7 @@
     ]
    ],
    "service_min": 15,
-   "night_ban": 1,
+   "night_ban": 0,
    "kg_per_rc": 110,
    "baseline_vehicle": "truck18_diesel",
    "customers": [
@@ -809,7 +810,8 @@
      "district": "kreis_7",
      "rc_per_drop": 19.0
     }
-   ]
+   ],
+   "note": "Fresh food (chilled, bread) is exempt from the 22:00–05:00 ban for vehicles > 3.5 t (VRV Art. 91a lit. g); frozen goods (~5 %) stay within the 25 % allowance for other goods. Corrected by the main thread."
   },
   {
    "id": "R2",

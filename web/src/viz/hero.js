@@ -277,7 +277,7 @@ export async function initHero(root) {
   subscribe(st => {
     for (const [id, b] of chips) b.setAttribute('aria-pressed', String(st.request.scenario === id));
     const r = st.result?.results;
-    if (r) {
+    if (r && kpi('road')) {
       kpi('road').textContent = chf(r.road_cost_per_eup);
       kpi('chain').textContent = chf(r.hub_cost_excl_mainhaul_per_eup);
       kpi('xmax').textContent = chf(r.mainhaul_max_per_eup);

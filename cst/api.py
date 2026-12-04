@@ -8,6 +8,7 @@ import hashlib
 import json
 import random
 import sqlite3
+import threading
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -32,12 +33,39 @@ DATA_TABLES = ["parameter", "vehicle_type", "surcharge", "hub_rent", "hub_refere
                "scenario", "scenario_modifier", "ingest_log"]
 
 
+_data_version: str = ""
+
+
+_local = threading.local()
+_lock = threading.Lock()
+
+
 def state() -> tuple[sqlite3.Connection, model.Inputs]:
-    global _con, _inputs
+    """One SQLite connection per worker thread (FastAPI runs sync endpoints in a thread pool; a shared
+    connection fails under concurrent requests), shared read-only Inputs."""
+    global _con, _inputs, _data_version
     if _con is None:
-        _con = db.connect()
-        _inputs = model.load_inputs(_con)
-    return _con, _inputs
+        with _lock:
+            if _con is None:
+                _boot()
+    if getattr(_local, "con", None) is None or getattr(_local, "gen", None) != _generation:
+        _local.con = db.connect()
+        _local.gen = _generation
+    return _local.con, _inputs
+
+
+_generation = 0
+
+
+def _boot() -> None:
+    global _con, _inputs, _data_version, _generation
+    _con = db.connect()
+    _generation += 1
+    _inputs = model.load_inputs(_con)
+    # fingerprint of every ingested file (data pack, geodata, case files): part of every cache key,
+    # so a changed case file or assumption never serves a stale solve
+    rows = _con.execute("SELECT file, sha256 FROM ingest_log ORDER BY file, table_name").fetchall()
+    _data_version = hashlib.sha256(json.dumps([tuple(r) for r in rows]).encode()).hexdigest()[:12]
 
 
 class EvalRequest(BaseModel):
@@ -245,7 +273,7 @@ def scenario_case_route(case_id: str, req: ZurichRouteRequest):
             raise HTTPException(422, f"unknown vehicle {vid}")
     ship = [s for s in (req.shippers or all_ids) if s in all_ids] or all_ids
     n_demand = con.execute(f"SELECT COUNT(*) FROM demand WHERE shipper_id IN ({','.join('?' * len(ship))})", ship).fetchone()[0]
-    key = hashlib.sha256(json.dumps([case_id, req.model_dump(), ship, n_demand, sorted(I.params.items())], sort_keys=True,
+    key = hashlib.sha256(json.dumps([case_id, req.model_dump(), ship, n_demand, sorted(I.params.items()), _data_version], sort_keys=True,
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"{case_id.replace('/', '_')}_{key}.json"
     if cache.exists():
@@ -282,7 +310,7 @@ def scenario_case_hubs(case_id: str, req: HubRequest):
     con, I = state()
     _case_shippers(con, case_id)
     fleet = req.fleet or cases.default_fleet(case_id)
-    key = hashlib.sha256(json.dumps([case_id, fleet, req.hubs, req.runtime_s, sorted(I.params.items())], sort_keys=True,
+    key = hashlib.sha256(json.dumps([case_id, fleet, req.hubs, req.runtime_s, sorted(I.params.items()), _data_version], sort_keys=True,
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"hubs_{case_id}_{key}.json"
     if cache.exists():
@@ -314,7 +342,7 @@ def scenario_case_microhubs(case_id: str, req: MicrohubRequest):
         for vid in (h.get("fleet") or {}):
             if vid.partition(":")[0] not in I.vehicles:
                 raise HTTPException(422, f"unknown vehicle {vid}")
-    key = hashlib.sha256(json.dumps([case_id, req.model_dump(), sorted(I.params.items())], sort_keys=True,
+    key = hashlib.sha256(json.dumps([case_id, req.model_dump(), sorted(I.params.items()), _data_version], sort_keys=True,
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"micro_{case_id}_{key}.json"
     if cache.exists():
@@ -384,7 +412,7 @@ def compare(case_id: str, req: CompareRequest):
         for vid in f:
             if vid.partition(":")[0] not in I.vehicles:
                 raise HTTPException(422, f"unknown vehicle {vid}")
-    key = hashlib.sha256(json.dumps([case_id, req.model_dump(), sorted(I.params.items())], sort_keys=True,
+    key = hashlib.sha256(json.dumps([case_id, req.model_dump(), sorted(I.params.items()), _data_version], sort_keys=True,
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"compare_{case_id}_{key}.json"
     if cache.exists():
@@ -406,7 +434,7 @@ def scenario_case_bundling(case_id: str, req: BundlingRequest):
     """Handbook question 3: cost per pallet as more shippers share the same tours (separate vs bundled)."""
     con, I = state()
     _case_shippers(con, case_id)
-    key = hashlib.sha256(json.dumps([case_id, req.model_dump(), sorted(I.params.items())], sort_keys=True,
+    key = hashlib.sha256(json.dumps([case_id, req.model_dump(), sorted(I.params.items()), _data_version], sort_keys=True,
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"bundling_{case_id}_{key}.json"
     if cache.exists():

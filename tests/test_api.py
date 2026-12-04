@@ -32,3 +32,11 @@ def test_schema_and_data_endpoints():
     rows = client.get("/api/data/surcharge").json()
     assert len(rows) == 16
     assert client.get("/api/data/sqlite_master").status_code == 404
+
+
+def test_concurrent_requests_do_not_share_a_connection():
+    from concurrent.futures import ThreadPoolExecutor
+    paths = ["/api/cases", "/api/constraints", "/api/schema", "/api/data/vehicle_type"] * 6
+    with ThreadPoolExecutor(max_workers=12) as ex:
+        codes = list(ex.map(lambda p: client.get(p).status_code, paths))
+    assert codes == [200] * len(paths)
