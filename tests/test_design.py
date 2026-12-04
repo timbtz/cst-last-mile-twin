@@ -42,3 +42,24 @@ def test_ranking_splits_shared_stops_by_shipper(ctx):
     assert {"P1", "V1"} <= ids
     tot = sum(x["revenue"] for x in r["ranking"]["shippers"])
     assert tot == pytest.approx(r["best"]["revenue_day"], rel=1e-6)
+
+
+def test_customer_selection(ctx):
+    I, con = ctx
+    stops, _ = design.build_stops(I, con, ["B1", "F1"], 0.1)
+    some = [s.id.split("@")[0] for s in stops[:5]]
+    inc = design.select_customers(stops, include=some)
+    assert {s.id.split("@")[0] for s in inc} == set(some)
+    exc = design.select_customers(stops, exclude=some)
+    assert len(exc) == len(stops) - len(inc)
+    k1 = design.select_customers(stops, districts=["kreis_1"])
+    assert k1 and all(s.district == "kreis_1" for s in k1)
+    req = design.select_customers(stops, require=[stops[0].id])
+    assert req[0].required and not req[1].required
+
+
+def test_design_api_rejects_empty_selection():
+    from fastapi.testclient import TestClient
+    from cst.api import app
+    r = TestClient(app).post("/api/design", json={"shippers": ["B1"], "include_customers": ["nope"], "runtime_s": 1})
+    assert r.status_code == 422

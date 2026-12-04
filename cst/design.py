@@ -199,6 +199,29 @@ def evaluate_config(I, P: dict, cfg: list[dict], stops: list[routing.Stop], res:
 
 # ------------------------------------------------------------------ greedy location search
 
+def _matches(stop: routing.Stop, ids: set[str]) -> bool:
+    """A selection id may be the stop id ('osm:node/1@06:30') or the customer node id ('osm:node/1')."""
+    return stop.id in ids or stop.id.split("@")[0] in ids
+
+
+def select_customers(stops: list[routing.Stop], *, include: list[str] | None = None, exclude: list[str] | None = None,
+                     districts: list[str] | None = None, require: list[str] | None = None) -> list[routing.Stop]:
+    """Customer selection from the configurator: include-only, exclude, district filter, must-serve."""
+    out = stops
+    if include:
+        inc = set(include)
+        out = [s for s in out if _matches(s, inc)]
+    if exclude:
+        exc = set(exclude)
+        out = [s for s in out if not _matches(s, exc)]
+    if districts:
+        out = [s for s in out if s.district in set(districts)]
+    if require:
+        req = set(require)
+        out = [dataclasses.replace(s, required=True) if _matches(s, req) else s for s in out]
+    return out
+
+
 def carrier_fleet(I, carrier_ids: list[str]) -> list[routing.FleetType]:
     """Fleet of the selected carriers: data-pack full-cost rates plus each carrier's markup, tagged 'carrier|vehicle'."""
     out = []
@@ -287,12 +310,16 @@ def design(I, con: sqlite3.Connection, *, shippers: list[str] | None = None, veh
            candidate_ids: list[str] | None = None, max_depots: int = 4, budget_chf: float = 3_000_000,
            horizon_years: float = 10, price_discount: float = 0.10, runtime_s: float = 3.0,
            segment_overrides: dict | None = None, seed: int = 1, workers: int | None = None,
-           carriers: list[str] | None = None, customer_types: list[str] | None = None) -> dict:
+           carriers: list[str] | None = None, customer_types: list[str] | None = None,
+           include_customers: list[str] | None = None, exclude_customers: list[str] | None = None,
+           require_customers: list[str] | None = None, districts: list[str] | None = None) -> dict:
     P = I.params
     shippers = shippers or default_shippers(con)
     stops, prices = build_stops(I, con, shippers, price_discount, segment_overrides)
     if customer_types:
         stops = [s for s in stops if (s.customer_type or "store") in customer_types]
+    stops = select_customers(stops, include=include_customers, exclude=exclude_customers, districts=districts,
+                             require=require_customers)
     if vehicles and not carriers:
         fleet = routing.fleet_from_inputs(I, vehicles, shift=(4.0, 16.0), max_shift_h=9.0)
     else:
@@ -320,6 +347,8 @@ def design(I, con: sqlite3.Connection, *, shippers: list[str] | None = None, veh
     per_eup_out = (model.handling_per_step(I, P["handling.cost_level"], True, wi) + P["handling.cst_container_unload_chf"]
                    + model.handling_per_step(I, P["handling.cost_level"], False, wi) + P["mainhaul.price_chf_eup"])
     solve_stops = [dataclasses.replace(s, prize_chf=max(0.0, (s.prize_chf or 0) - per_eup_out * s.eup)) for s in stops]
+    if not stops:
+        raise ValueError("no customers selected")
     by_id = {d["id"]: d for d in pool}
     workers = workers or max(1, min(8, (os.cpu_count() or 2) - 1))
 
@@ -371,6 +400,8 @@ def design(I, con: sqlite3.Connection, *, shippers: list[str] | None = None, veh
             "params": {"max_depots": max_depots, "budget_chf": budget_chf, "horizon_years": horizon_years,
                        "price_discount": price_discount, "runtime_s": runtime_s, "vehicles": vehicles,
                        "carriers": carriers, "customer_types": customer_types,
+                       "include_customers": len(include_customers or []), "exclude_customers": len(exclude_customers or []),
+                       "require_customers": len(require_customers or []), "districts": districts, "stops_in_scope": len(stops),
                        "candidates": len(pool), "mainhaul_price_chf_eup": P["mainhaul.price_chf_eup"]},
             "candidates": [{k: d[k] for k in ("id", "name", "kind", "lat", "lon", "capex_chf", "rent_chf_year", "capacity_eup_day", "role", "location", "area_m2")}
                            for d in pool]}

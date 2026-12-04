@@ -536,6 +536,10 @@ class DesignRequest(BaseModel):
     overrides: dict[str, float] = Field(default_factory=dict)   # any model parameter, e.g. mainhaul.price_chf_eup
     carriers: list[str] | None = None                           # Transporteure (default: all archetypes)
     customer_types: list[str] | None = None                     # pharmacy, bakery, cafe, restaurant, supermarket, store
+    include_customers: list[str] | None = None                  # only these customers (stop or customer node ids)
+    exclude_customers: list[str] | None = None                  # leave these out
+    require_customers: list[str] | None = None                  # must be served even if they do not pay
+    districts: list[str] | None = None                          # e.g. ["kreis_1", "kreis_4", "kreis_5"]
 
 
 @app.post("/api/design")
@@ -555,13 +559,22 @@ def network_design(req: DesignRequest):
         raise HTTPException(422, f"unknown parameter(s): {unknown}")
     if req.overrides:
         I = dataclasses.replace(I, params={**I.params, **req.overrides})
-    out = design.design(I, con, shippers=req.shippers, vehicles=req.vehicles, candidate_ids=req.candidate_ids,
-                        max_depots=req.max_depots, budget_chf=req.budget_chf, horizon_years=req.horizon_years,
-                        price_discount=req.price_discount, runtime_s=req.runtime_s, segment_overrides=req.segment_overrides,
-                        carriers=req.carriers, customer_types=req.customer_types)
+    try:
+        out = _design_call(I, con, req)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
     RUNS.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(out))
     return {**out, "cached": False}
+
+
+def _design_call(I, con, req: "DesignRequest") -> dict:
+    return design.design(I, con, shippers=req.shippers, vehicles=req.vehicles, candidate_ids=req.candidate_ids,
+                        max_depots=req.max_depots, budget_chf=req.budget_chf, horizon_years=req.horizon_years,
+                        price_discount=req.price_discount, runtime_s=req.runtime_s, segment_overrides=req.segment_overrides,
+                        carriers=req.carriers, customer_types=req.customer_types,
+                        include_customers=req.include_customers, exclude_customers=req.exclude_customers,
+                        require_customers=req.require_customers, districts=req.districts)
 
 
 @app.post("/api/rebuild")
