@@ -172,6 +172,19 @@ CREATE TABLE equation (
   source_ref  TEXT                       -- where the data pack states it, if it does
 );
 
+-- Constraint registry: every rule/limit of the case, its source and how the model uses it.
+CREATE TABLE constraint_rule (
+  id          TEXT PRIMARY KEY,
+  category    TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  statement   TEXT NOT NULL,
+  value       TEXT,
+  source      TEXT,
+  modelled    TEXT NOT NULL CHECK (modelled IN ('hard','parameter','accounting','not_yet')),
+  how         TEXT NOT NULL,
+  refs_json   TEXT NOT NULL DEFAULT '[]'
+);
+
 -- Network graph (digital twin). Nodes are places, edges are links with a mode.
 CREATE TABLE node (
   id          TEXT PRIMARY KEY,

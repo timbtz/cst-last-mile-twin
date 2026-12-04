@@ -11,7 +11,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from cst import assumptions, cases, equations, retail, scenario
+from cst import assumptions, cases, constraints, equations, retail, scenario
 from cst.ingest import datapack, mobitool
 from cst.sources import SOURCES
 
@@ -86,6 +86,8 @@ def build(db_path: Path = DB_PATH, raw: Path = RAW) -> Path:
     _insert(con, "equation", [dict(key=e.key, title=e.title, latex=e.latex, description=e.description,
                                    output_unit=e.unit, category=e.category, inputs_json=json.dumps(e.inputs),
                                    source_ref=e.source_ref) for e in equations.REGISTRY])
+    _insert(con, "constraint_rule", [{**{k: c[k] for k in ("id", "category", "title", "statement", "value", "source", "modelled", "how")},
+                                      "refs_json": json.dumps(c["refs"])} for c in constraints.C])
     _insert(con, "scenario", assumptions.SCENARIOS)
     _insert(con, "scenario_modifier", assumptions.SCENARIO_MODIFIERS)
 

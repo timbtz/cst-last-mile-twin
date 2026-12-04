@@ -147,9 +147,10 @@
 <section class="section section--alt" id="constraints">
   <div class="wrap">
     <p class="kicker"><b>04</b> — The rules</p>
-    <h2 class="h2 reveal">Who may drive when</h2>
-    <p class="sub reveal">The night driving ban, the 07:00 delivery deadline and the night-work rules shape the whole problem. The funicular
-      is not a road vehicle, and vans and cargo bikes up to 3.5 t may drive at night.</p>
+    <h2 class="h2 reveal">Who may drive when, and every other rule</h2>
+    <p class="sub reveal">The night driving ban, city access times and delivery deadlines shape the whole problem. Fresh food is exempt
+      from the ban; pharma is not. The funicular is not a road vehicle, and vans and cargo bikes up to 3.5 t may drive at night.
+      Below the clock: every constraint of the case, where it comes from, and how our model handles it.</p>
     <div class="clock-grid">
       <div class="panel clock-panel"><svg class="clock" viewBox="-26 -26 472 472" role="img" aria-label="24-hour clock of driving rules"></svg></div>
       <div class="panel clock-side">
@@ -158,6 +159,12 @@
         <div class="controls"><button class="btn btn--sm" type="button" data-clock-play>Play the night</button></div>
         <ul class="clock-status"></ul>
       </div>
+    </div>
+    <div class="panel constraints-panel" style="margin-top:16px">
+      <div class="panel__head"><h3>All constraints</h3><span class="tag tag--plain" data-constraints-count>loading</span></div>
+      <p class="panel__sub">Rules from the case handbook, the data pack, Swiss law and the City of Zurich. The badge says how the model
+        handles each one; open gaps are listed as such.</p>
+      <div class="constraints" data-constraints></div>
     </div>
   </div>
 </section>

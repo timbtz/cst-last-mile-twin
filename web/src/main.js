@@ -10,6 +10,7 @@ import { initProblem } from './viz/problem.js';
 import { initGivens } from './viz/givens.js';
 import { initBaseline } from './viz/baseline.js';
 import { initClock } from './viz/clock.js';
+import { initConstraints } from './viz/constraints.js';
 import { initChain } from './viz/chain.js';
 import { initModel } from './viz/model.js';
 import { initCost } from './viz/cost.js';
@@ -92,6 +93,7 @@ async function boot() {
   lazy('#givens', initGivens);
   lazy('#baseline', initBaseline);
   lazy('#constraints', initClock);
+  lazy('#constraints', initConstraints);
   lazy('#chain', initChain);
   lazy('#model', initModel);
   lazy('#cost', initCost);

@@ -295,3 +295,22 @@
   .sched, .tornado, .volume { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .sched__svg, .tornado svg, .volume svg { min-width: 600px; }
 }
+
+/* ───────────── constraints catalogue ───────────── */
+.constraints__legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 4px 0 14px; }
+.constraints__legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.constraints__list { margin-top: 12px; }
+.constraints__cat { font: 600 13px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 20px 0 8px; }
+.constraint { border: 1px solid var(--line); border-left: 3px solid var(--line-strong); border-radius: 10px; padding: 12px 14px; margin-bottom: 8px; background: var(--surface); }
+.constraint--hard { border-left-color: var(--accent); }
+.constraint--parameter { border-left-color: var(--o-derived); }
+.constraint--not_yet { border-left-color: var(--o-assumption); }
+.constraint__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.constraint__title { font-weight: 600; }
+.constraint__value { font: 13px var(--mono); color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; }
+.constraint__head .tag { margin-left: auto; }
+.constraint__statement { margin: 6px 0 2px; color: var(--muted); font-size: 15px; }
+.constraint__how { margin: 4px 0; font-size: 15px; }
+.constraint__meta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 4px; }
+.constraint__ref { font: 12px var(--mono); color: var(--muted); background: var(--surface-2); border-radius: 5px; padding: 1px 6px; }
+@media (max-width: 700px) { .constraint__head .tag { margin-left: 0; } }

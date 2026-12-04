@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from cst import assumptions, cases, db, model, network, retail, routing, scenario
+from cst import assumptions, cases, constraints, db, model, network, retail, routing, scenario
 from cst.equations import REGISTRY
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -28,7 +28,7 @@ _con: sqlite3.Connection | None = None
 _inputs: model.Inputs | None = None
 
 DATA_TABLES = ["parameter", "vehicle_type", "surcharge", "hub_rent", "hub_reference_build", "handling_cost_component",
-               "handling_rate", "emission_factor", "regulation", "source", "equation", "node", "edge", "shipper", "demand", "upstream_flow",
+               "handling_rate", "emission_factor", "regulation", "constraint_rule", "source", "equation", "node", "edge", "shipper", "demand", "upstream_flow",
                "scenario", "scenario_modifier", "ingest_log"]
 
 
@@ -346,6 +346,17 @@ def breakeven(req: BreakevenRequest):
     """Handbook question 1: under which conditions is the extra handling recovered?"""
     I, ov = _resolve(req)
     return model.breakeven(I, ov, req.choices, req.target_x)
+
+
+@app.get("/api/constraints")
+def list_constraints():
+    """Every constraint of the case, grouped, with its source and how the model uses it."""
+    counts = {}
+    for c in constraints.C:
+        counts[c["modelled"]] = counts.get(c["modelled"], 0) + 1
+    return {"categories": constraints.CATEGORIES, "constraints": constraints.C, "counts": counts,
+            "legend": {"hard": "enforced in the model or routing", "parameter": "a slider the jury can move",
+                       "accounting": "a counting rule we follow", "not_yet": "documented, not modelled yet"}}
 
 
 @app.post("/api/rebuild")

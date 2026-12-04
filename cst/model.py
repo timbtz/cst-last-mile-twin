@@ -405,14 +405,20 @@ def breakeven(I: Inputs, overrides: dict | None = None, choices: dict | None = N
         v = t["competitive_at"]
         if v is None:
             ok = all(p["x_max"] >= X for p in curves[key])
-            return f"{'at any' if ok else 'at no'} {unit} in the tested range"
+            return f"{'at every' if ok else 'at no'} {unit} value tested"
         return f"{'≥' if t['better_when'] == 'above' else '≤'} {fmt(v)} {unit}"
 
-    answer = (f"At a main-haul price of CHF {X:.0f} per pallet the hub chain beats the direct truck with "
+    all_x = [p["x_max"] for c in curves.values() for p in c]
+    recovered = all(v > 0 for v in all_x)
+    first = (f"The two extra handling steps (CHF {extra:.2f} per pallet) are recovered in every tested case: "
+             f"the chain without main haul stays CHF {min(all_x):.0f}–{max(all_x):.0f} per pallet below the truck"
+             if recovered else
+             f"The extra handling (CHF {extra:.2f} per pallet) is not always recovered: X_max ranges from "
+             f"CHF {min(all_x):.0f} to {max(all_x):.0f} per pallet")
+    answer = (f"{first}. At a main-haul price of CHF {X:.0f} per pallet the chain also beats the truck with "
               f"{phrase('pallets_per_stop', 'pallets per stop', lambda v: f'{v:.1f}')}, "
               f"{phrase('stop_spacing_km', 'km between stops', lambda v: f'{v:.1f}')} and "
-              f"{phrase('eup_per_day', 'pallets per day', lambda v: f'{v:.0f}')} (other inputs at their current values); "
-              f"the extra handling to recover is CHF {extra:.2f} per pallet.")
+              f"{phrase('eup_per_day', 'pallets per day', lambda v: f'{v:.0f}')} (other inputs unchanged).")
     return {"base": {"road_cost_per_eup": base["results"]["road_cost_per_eup"],
                      "hub_cost_excl_mainhaul_per_eup": base["results"]["hub_cost_excl_mainhaul_per_eup"],
                      "mainhaul_max_per_eup": base["results"]["mainhaul_max_per_eup"],
