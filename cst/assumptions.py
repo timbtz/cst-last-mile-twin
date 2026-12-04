@@ -86,6 +86,19 @@ PARAMETERS = [
     p("hub.m2_per_daily_eup", "Hub area per daily pallet", 2.5, "m²/(EUP/day)", "hub", 1, 6,
       "Staging, sorting, ramps, charging and parking for the last-mile fleet."),
 
+    # ----- Switzerland network what-if (line haul between hubs and cities)
+    p("network.road_load_factor", "Truck load factor on the line haul", 0.8, "share", "network", 0.5, 1.0),
+    p("network.road_speed_kmh", "Truck speed on motorway edges", 75, "km/h", "network", 55, 85),
+    p("network.rail_chf_per_eup_km", "Rail freight cost per pallet-km", 0.10, "CHF/(EUP·km)", "network", 0.05, 0.25,
+      "Wagonload / combined transport; no data-pack value. Stress-test this."),
+    p("network.rail_speed_kmh", "Rail freight speed incl. shunting and waiting", 40, "km/h", "network", 25, 70),
+    p("network.rail_kg_co2e_per_eup_km", "Rail CO₂e per pallet-km", 0.0037, "kg CO₂e/(EUP·km)", "network", 0.002, 0.02,
+      "mobitool v3.1 Swiss electric freight train 9.3 g/tkm × ~0.4 t per pallet.", origin=R, source_ref="mobitool v3.1"),
+    p("network.transfer_chf_eup", "Mode change at a terminal/hub (one handling step)", 6.7, "CHF/EUP", "network", 4.05, 14.0,
+      "Midpoint of the data pack's full handling cost 4.05–9.30; market cross-dock is 14."),
+    p("network.value_of_time_chf_eup_h", "Shipper value of time", 2.0, "CHF/(EUP·h)", "network", 0, 15,
+      "Generalized cost = CHF + value of time × hours. 0 = pure cost."),
+
     # ----- main haul (the unknown) and emissions
     p("mainhaul.price_chf_eup", "Assumed main-haul price", 25, "CHF/EUP", "result", 0, 120,
       "Free variable: the model also returns the maximum CST can charge."),
@@ -138,6 +151,7 @@ CHOICES = {
 SCENARIOS = [
     dict(id="base", label="Base case", description="Data pack values and team defaults."),
     dict(id="a1_works", label="Road works on the A1", description="Construction on the motorway section: +90 min line-haul delay for trucks."),
+    dict(id="a1_closed", label="A1 closed Härkingen–Zurich", description="Network what-if: the A1 corridor is closed; road traffic detours, rail and CST keep running."),
     dict(id="road_pricing_20", label="Road prices +20 %", description="Road pricing / tolls raise the variable km cost of road vehicles by 20 %."),
     dict(id="morning_peak", label="Morning peak", description="Delivery by 09:00 in the morning peak: line haul ×1.7, city 20 km/h (TomTom Zurich 2025)."),
     dict(id="night_ban", label="Non-food freight (night ban)", description="Goods not exempt from the 22:00–05:00 ban for vehicles > 3.5 t (e.g. pharma): trucks leave at 05:00."),
@@ -146,6 +160,10 @@ SCENARIOS = [
 
 SCENARIO_MODIFIERS = [
     dict(scenario_id="a1_works", target="parameter", selector="road.linehaul_delay_min", field="value", value=90, note=None),
+    dict(scenario_id="a1_works", target="edge", selector="corridor:hub_haerkingen|zurich|A1", field="time_add_min", value=90,
+         note="Network view: the 90 min are spread over the A1 sections between Härkingen and Zurich."),
+    dict(scenario_id="a1_closed", target="edge", selector="corridor:hub_haerkingen|zurich|A1", field="closed", value=1,
+         note="Network view only: the A1 between Härkingen and Zurich is closed; traffic must detour."),
     dict(scenario_id="road_pricing_20", target="parameter", selector="road.price_factor", field="value", value=1.2, note=None),
     dict(scenario_id="morning_peak", target="parameter", selector="road.congestion_time_factor", field="value", value=1.7, note=None),
     dict(scenario_id="morning_peak", target="parameter", selector="route.speed_city_kmh", field="value", value=20, note=None),
@@ -154,4 +172,26 @@ SCENARIO_MODIFIERS = [
     dict(scenario_id="bundled_shippers", target="parameter", selector="demand.stops_per_day", field="value", value=14, note=None),
     dict(scenario_id="bundled_shippers", target="parameter", selector="demand.kg_per_eup", field="value", value=374, note="20 EUP bakery @250 kg + 14 EUP produce @550 kg"),
     dict(scenario_id="night_ban", target="parameter", selector="road.night_ban_applies", field="value", value=1, note="Non-food freight (e.g. pharma)"),
+]
+
+
+# Shippers of the big Zurich scenario (docs/research/pharma-vaccine-scenario.md §8.2).
+# Volumes in roll containers (RC); 1 EUP = 2 RC. Customers are real OSM locations; volumes are assumptions.
+SHIPPERS = [
+    dict(id="P1", label="Pharma wholesaler → pharmacies", sector="pharma", origin_name="Galexis/Avosano DCs Niederbipp",
+         origin_lat=47.27886, origin_lon=7.70099, temp_class="ambient_15_25", customers="pharmacy", n_customers=104,
+         rc_per_drop=0.125, drops_per_day=2, windows=[(6.5, 8.0), (13.0, 15.5)], service_min=5, night_ban=1,
+         kg_per_rc=90, cold_share=0.08, source_ref="docs/research/pharma-vaccine-scenario.md#8.2"),
+    dict(id="V1", label="Vaccine surge (2–8 °C) → pharmacies", sector="pharma", origin_name="Alloga Burgdorf",
+         origin_lat=47.06456, origin_lon=7.60120, temp_class="cold_chain_2_8", customers="pharmacy", n_customers=104,
+         rc_per_drop=0.015, drops_per_day=1, windows=[(6.5, 10.0)], service_min=3, night_ban=1, kg_per_rc=60, cold_share=1.0,
+         source_ref="docs/research/pharma-vaccine-scenario.md#8.2", note="Weeks 40–48 ≈ 1.5 RC/day for the city; off-season ≈ 0.2 RC/day."),
+    dict(id="B1", label="Bakery chain → branches + B2B", sector="bakery", origin_name="Central bakery (Mittelland)",
+         origin_lat=None, origin_lon=None, temp_class="ambient", customers="bakery+cafe", n_customers=100,
+         rc_per_drop=0.78, drops_per_day=1, windows=[(4.5, 6.5)], service_min=10, night_ban=0, kg_per_rc=125, cold_share=0.15,
+         source_ref="docs/research/pharma-vaccine-scenario.md#8.2", note="40 branches × 1.5 RC + 60 B2B × 0.3 RC = 78 RC/day."),
+    dict(id="F1", label="Fruit & vegetable wholesaler → restaurants", sector="produce", origin_name="F&V wholesaler (Härkingen)",
+         origin_lat=None, origin_lon=None, temp_class="chilled_2_8", customers="restaurant+cafe", n_customers=300,
+         rc_per_drop=0.4, drops_per_day=1, windows=[(5.5, 10.0)], service_min=8, night_ban=0, kg_per_rc=275, cold_share=1.0,
+         source_ref="docs/research/pharma-vaccine-scenario.md#8.2"),
 ]

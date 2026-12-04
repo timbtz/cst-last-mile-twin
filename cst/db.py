@@ -5,18 +5,21 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import sqlite3
 import sys
 from pathlib import Path
 
-from cst import assumptions, equations
+from cst import assumptions, equations, scenario
 from cst.ingest import datapack, mobitool
 from cst.sources import SOURCES
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw"
 DB_PATH = ROOT / "data" / "cst.db"
+GEO_DIR = ROOT / "web" / "data" / "geo"
+EDGE_SPEED_KMH = {"road": 75.0, "rail": 40.0, "cst": 36.0}      # base_time only; the models use parameters
 SCHEMA = Path(__file__).with_name("schema.sql")
 
 PARAM_COLS = ["key", "label", "label_de", "value", "low", "high", "unit", "category", "origin", "source_id", "source_ref", "note"]
@@ -75,7 +78,6 @@ def build(db_path: Path = DB_PATH, raw: Path = RAW) -> Path:
     mob_path = raw / "mobitool" / "mobitool_goods_factors_tidy.csv"
     mob = mobitool.emission_factors(mob_path)
     _insert(con, "emission_factor", mob)
-    import hashlib
     log.append(dict(file="mobitool/mobitool_goods_factors_tidy.csv", sha256=hashlib.sha256(mob_path.read_bytes()).hexdigest(),
                     table_name="emission_factor", rows=len(mob), loaded_at=now))
 
@@ -87,11 +89,42 @@ def build(db_path: Path = DB_PATH, raw: Path = RAW) -> Path:
     _insert(con, "scenario", assumptions.SCENARIOS)
     _insert(con, "scenario_modifier", assumptions.SCENARIO_MODIFIERS)
 
+    # network graph + Zurich scenario (only once the geodata has been built)
+    geo_ch, geo_zh = GEO_DIR / "switzerland.json", GEO_DIR / "zurich.json"
+    if geo_ch.exists():
+        n_nodes, n_edges = load_network(con, geo_ch)
+        log.append(dict(file="web/data/geo/switzerland.json", sha256=hashlib.sha256(geo_ch.read_bytes()).hexdigest(),
+                        table_name="node+edge", rows=n_nodes + n_edges, loaded_at=now))
+    if geo_zh.exists():
+        totals = scenario.build(con, path=geo_zh)
+        log.append(dict(file="web/data/geo/zurich.json", sha256=hashlib.sha256(geo_zh.read_bytes()).hexdigest(),
+                        table_name="shipper+demand", rows=sum(int(t["customers"]) for t in totals.values()), loaded_at=now))
+
     _insert(con, "ingest_log", log)
     con.commit()
     con.close()
     tmp.replace(db_path)
     return db_path
+
+
+def load_network(con: sqlite3.Connection, path: Path) -> tuple[int, int]:
+    """Switzerland graph (cities, CST hubs, junctions; road/rail/cst edges) into node/edge."""
+    d = json.loads(path.read_text())
+    src = "; ".join(f"{x.get('what')}: {x.get('source')}" for x in d.get("meta", {}).get("sources", []))[:500]
+    nodes = {n["id"]: n for n in d["nodes"]}
+    for c in d.get("cities", []):
+        nodes.setdefault(c["id"], {**c, "kind": "city"})
+    for n in nodes.values():
+        attrs = {k: n[k] for k in ("note", "stage", "role", "population", "rank") if k in n}
+        con.execute("INSERT OR REPLACE INTO node (id, kind, label, lat, lon, attrs_json, origin, source_ref) VALUES (?,?,?,?,?,?,?,?)",
+                    (n["id"], n["kind"], n["name"], n["lat"], n["lon"], json.dumps(attrs), "research", src or path.name))
+    for e in d["edges"]:
+        con.execute("INSERT INTO edge (id, from_node, to_node, mode, label, distance_km, base_time_min, capacity_eup_h, bidirectional, "
+                    "attrs_json, origin, source_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (e["id"], e["from"], e["to"], e["mode"], e.get("name"), e["distance_km"],
+                     60 * e["distance_km"] / EDGE_SPEED_KMH.get(e["mode"], 50.0), 1800 if e["mode"] == "cst" else None, 1,
+                     json.dumps({"status": e.get("status"), "name": e.get("name")}), "research", path.name))
+    return len(nodes), len(d["edges"])
 
 
 def connect(db_path: Path = DB_PATH) -> sqlite3.Connection:

@@ -18,6 +18,9 @@ from pyvrp.stop import MaxRuntime
 
 MICRO = 1_000_000
 SLOTS_PER_EUP = 2
+# Temperature classes that need a refrigerated vehicle. Vaccines ('cold_chain_2_8') travel in qualified
+# passive cold boxes (34.5 h hold time) and can ride on any vehicle; box cost is accounted separately.
+CHILLED = {"chilled_2_8"}
 
 
 @dataclass
@@ -52,6 +55,8 @@ class FleetType:
     shift: tuple[float, float] = (4.0, 9.0)
     max_reloads: int = 10
     co2_kg_per_km: float = 0.0
+    reefer: bool = False             # refrigerated body: may carry chilled (2–8 °C) stops
+    max_shift_h: float | None = None # one route = one driver shift (e.g. 9 h, GAV); None = whole window
 
 
 @dataclass
@@ -128,17 +133,21 @@ def solve(depot: Place, stops: list[Stop], fleet: list[FleetType], *,
         if key not in profiles:
             profiles[key] = m.add_profile(name=f"{f.speed_kmh:g} km/h")
     for f in fleet:
+        slots = int(round(f.capacity_eup * SLOTS_PER_EUP))
         m.add_vehicle_type(
-            num_available=f.count, capacity=[int(round(f.capacity_eup * SLOTS_PER_EUP)), int(f.payload_kg)],
+            num_available=f.count, capacity=[slots, int(f.payload_kg), slots if f.reefer else 0],
             start_depot=d, end_depot=d, tw_early=int(f.shift[0] * 3600), tw_late=int(f.shift[1] * 3600),
+            **({"shift_duration": int(f.max_shift_h * 3600)} if f.max_shift_h else {}),
             unit_distance_cost=int(round(f.c_km * MICRO / 1000)),          # micro-CHF per metre
             unit_duration_cost=int(round(f.c_h * MICRO / 3600)),           # micro-CHF per second
             profile=profiles[round(f.speed_kmh, 3)], reload_depots=[d], max_reloads=f.max_reloads,
             name=f.vehicle_id,
         )
     for s, eup, service in orders:
-        m.add_client(stop_locs[s.id], delivery=[int(round(eup * SLOTS_PER_EUP)), int(round(s.kg * eup))],
-                     pickup=[int(round(s.pickup_eup * eup / s.eup * SLOTS_PER_EUP)) if s.eup else 0, 0],
+        slots = int(round(eup * SLOTS_PER_EUP))
+        chilled = s.temp_class in CHILLED
+        m.add_client(stop_locs[s.id], delivery=[slots, int(round(s.kg * eup)), slots if chilled else 0],
+                     pickup=[int(round(s.pickup_eup * eup / s.eup * SLOTS_PER_EUP)) if s.eup else 0, 0, 0],
                      service_duration=int(round(service * 60)),
                      tw_early=int(s.window[0] * 3600), tw_late=int(s.window[1] * 3600), name=s.id)
 
@@ -189,15 +198,25 @@ def solve(depot: Place, stops: list[Stop], fleet: list[FleetType], *,
 
 
 def fleet_from_inputs(I, vehicle_ids: dict[str, int], *, speed_kmh: dict[str, float] | None = None,
-                      shift: tuple[float, float] = (4.0, 9.0), kg_per_eup: float | None = None) -> list[FleetType]:
-    """Build PyVRP fleet types from the normalized vehicle table (costs incl. driver)."""
+                      shift: tuple[float, float] = (4.0, 9.0), kg_per_eup: float | None = None,
+                      max_shift_h: float | None = None) -> list[FleetType]:
+    """Build PyVRP fleet types from the normalized vehicle table (costs incl. driver).
+
+    A key 'van35_bev:reefer' adds the refrigerated variant: data pack surcharge 'refrigerated'
+    (+20 % of the vehicle rate, Citytrans 04/2025) on both the km and the hour rate.
+    """
     speeds = {"cargobike": 14.0, "van35": 22.0, "truck18": 20.0, "semi40": 18.0}   # research defaults
     speeds.update(speed_kmh or {})
     out = []
-    for vid, count in vehicle_ids.items():
+    reefer_factor = 1 + I.surcharges.get("refrigerated", 0.20)
+    for key, count in vehicle_ids.items():
+        vid, _, variant = key.partition(":")
         v = I.vehicles[vid]
-        out.append(FleetType(vehicle_id=vid, label=v["label"], count=count, capacity_eup=v["capacity_eup"],
-                             payload_kg=v["payload_t"] * 1000, c_km=v["var_chf_per_km"], c_h=v["fix_chf_per_h"],
-                             speed_kmh=speeds[v["vehicle_class"]], shift=shift,
+        reefer = variant == "reefer"
+        f = reefer_factor if reefer else 1.0
+        out.append(FleetType(vehicle_id=key, label=v["label"] + (" (refrigerated)" if reefer else ""), count=count,
+                             capacity_eup=v["capacity_eup"], payload_kg=v["payload_t"] * 1000,
+                             c_km=v["var_chf_per_km"] * f, c_h=v["fix_chf_per_h"] * f,
+                             speed_kmh=speeds[v["vehicle_class"]], shift=shift, reefer=reefer, max_shift_h=max_shift_h,
                              co2_kg_per_km=I.emission_factors.get(vid) or 0.0))
     return out
