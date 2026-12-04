@@ -112,4 +112,9 @@ async function equations(root) {
     }
   }
   window.renderTex?.(host);
+  const all = host.closest('details');
+  if (all) {
+    for (const l of document.querySelectorAll('a[href="#eq-all"]')) l.addEventListener('click', () => { all.open = true; });
+    if (location.hash === '#eq-all') all.open = true;
+  }
 }

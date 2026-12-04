@@ -96,3 +96,11 @@ export function traced(key, scope = null, result = state.result) {
   const e = result?.trace.find(t => t.key === key && (scope === null || t.scope === scope));
   return e || null;
 }
+
+/** Resolves once the first evaluation is in (for modules that start outside main.js). */
+export function whenReady() {
+  return new Promise(resolve => {
+    if (state.result && state.meta) { resolve(state); return; }
+    const off = subscribe(() => { if (state.result && state.meta) { off(); resolve(state); } });
+  });
+}

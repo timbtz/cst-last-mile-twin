@@ -93,3 +93,12 @@ def test_compare_options_same_customers_three_ways(con):
     c = r["options"][2]
     assert c["cost_chf_day"] == pytest.approx(sum(c["parts_chf_day"].values()))
     assert r["mainhaul_max_vs_today"] == pytest.approx((r["options"][0]["cost_chf_day"] - c["chain_excl_mainhaul_chf_day"]) / r["eup_per_day"])
+
+
+def test_bundling_steps(con):
+    I = model.load_inputs(con)
+    r = scenario.bundling(I, con, "zurich", runtime_s=0.5)
+    assert r["order"][:2] == ["B1", "F1"] and len(r["steps"]) == 4
+    first = r["steps"][0]
+    assert first["cost_per_eup_separate"] == pytest.approx(first["cost_per_eup_bundled"])   # one shipper: nothing to bundle
+    assert all(s["eup_per_day"] > 0 for s in r["steps"])

@@ -396,6 +396,27 @@ def compare(case_id: str, req: CompareRequest):
     return {**out, "cached": False}
 
 
+class BundlingRequest(BaseModel):
+    fleet: dict[str, int] | None = None
+    runtime_s: float = Field(5.0, ge=1, le=20)
+
+
+@app.post("/api/scenario/{case_id}/bundling")
+def scenario_case_bundling(case_id: str, req: BundlingRequest):
+    """Handbook question 3: cost per pallet as more shippers share the same tours (separate vs bundled)."""
+    con, I = state()
+    _case_shippers(con, case_id)
+    key = hashlib.sha256(json.dumps([case_id, req.model_dump(), sorted(I.params.items())], sort_keys=True,
+                                    default=str).encode()).hexdigest()[:16]
+    cache = RUNS / f"bundling_{case_id}_{key}.json"
+    if cache.exists():
+        return {**json.loads(cache.read_text()), "cached": True}
+    out = scenario.bundling(I, con, case_id, fleet_ids=req.fleet, runtime_s=req.runtime_s)
+    RUNS.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(out))
+    return {**out, "cached": False}
+
+
 @app.post("/api/rebuild")
 def rebuild():
     """Re-run the CSV -> SQLite ingestion (e.g. after updating assumptions)."""

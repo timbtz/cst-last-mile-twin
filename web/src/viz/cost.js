@@ -13,7 +13,8 @@ import { formulaPanel } from '../lib/formula.js';
 
 const GROUPS = [
   ['result', 'Main haul (the unknown)', true],
-  ['demand', 'Demand', true],
+  ['demand', 'Demand (jury knob: pallets per stop)', true],
+  ['labour', 'Labour (jury knob: hourly wage)', true],
   ['road', 'Road chain (direct truck)', true],
   ['route', 'Routing in the city', false],
   ['lastmile', 'Last mile', false],
@@ -286,7 +287,7 @@ export function renderSchedule(host, res) {
 
 // ---------------------------------------------------------------- breakdown
 
-const SEG_COLORS = {
+export const SEG_COLORS = {
   handling_consol: 'var(--faint)', vehicle_km: 'var(--road)', vehicle_h: 'color-mix(in srgb, var(--road) 65%, var(--text))',
   surcharges: 'var(--warn)', night: 'var(--o-derived)', mainhaul: 'var(--cst)', container_unload: 'var(--o-cst)',
   handling_dist: 'color-mix(in srgb, var(--o-cst) 60%, var(--surface))', hub_space: 'color-mix(in srgb, var(--o-derived) 55%, var(--surface))',

@@ -21,6 +21,10 @@ def main() -> None:
         t0 = time.time()
         hubs = api.scenario_case_hubs(case["case_id"], api.HubRequest())
         print(f"warm: {case['case_id']} hubs: best = {hubs['best']} ({time.time() - t0:.0f} s, cached={hubs['cached']})")
+        t0 = time.time()
+        b = api.scenario_case_bundling(case["case_id"], api.BundlingRequest())
+        print(f"warm: {case['case_id']} bundling: " + ", ".join(f"{x['label'][:24]} {x['saving_pct']:.0f}%" for x in b["steps"][1:])
+              + f" ({time.time() - t0:.0f} s, cached={b['cached']})")
         # the routing view's default "Compare options" request (web/src/viz/routing.js)
         t0 = time.time()
         ship = [r["shipper_id"] for r in api.scenario_case(case["case_id"])["shippers"]]

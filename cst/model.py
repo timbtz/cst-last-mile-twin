@@ -400,13 +400,18 @@ def breakeven(I: Inputs, overrides: dict | None = None, choices: dict | None = N
         thresholds[key] = {"recovered_at": _crossing(xs, ys, 0.0), "competitive_at": _crossing(xs, ys, X),
                            "better_when": "above" if ys[-1] > ys[0] else "below"}
 
-    def phrase(key, unit, fmt):
-        t = thresholds[key]
-        v = t["competitive_at"]
-        if v is None:
-            ok = all(p["x_max"] >= X for p in curves[key])
-            return f"{'at every' if ok else 'at no'} {unit} value tested"
-        return f"{'≥' if t['better_when'] == 'above' else '≤'} {fmt(v)} {unit}"
+    specs = [("pallets_per_stop", "pallets per stop", lambda v: f"{v:.1f}"),
+             ("stop_spacing_km", "km between stops", lambda v: f"{v:.1f}"),
+             ("eup_per_day", "pallets per day", lambda v: f"{v:.0f}")]
+    works, never, always = [], [], []
+    for key, unit, fmt in specs:
+        t, pts = thresholds[key], curves[key]
+        if t["competitive_at"] is not None:
+            works.append(f"{'≥' if t['better_when'] == 'above' else '≤'} {fmt(t['competitive_at'])} {unit}")
+        elif all(p["x_max"] >= X for p in pts):
+            always.append(unit)
+        else:
+            never.append(f"{unit} ({fmt(pts[0]['x'])}–{fmt(pts[-1]['x'])})")
 
     all_x = [p["x_max"] for c in curves.values() for p in c]
     recovered = all(v > 0 for v in all_x)
@@ -415,10 +420,15 @@ def breakeven(I: Inputs, overrides: dict | None = None, choices: dict | None = N
              if recovered else
              f"The extra handling (CHF {extra:.2f} per pallet) is not always recovered: X_max ranges from "
              f"CHF {min(all_x):.0f} to {max(all_x):.0f} per pallet")
-    answer = (f"{first}. At a main-haul price of CHF {X:.0f} per pallet the chain also beats the truck with "
-              f"{phrase('pallets_per_stop', 'pallets per stop', lambda v: f'{v:.1f}')}, "
-              f"{phrase('stop_spacing_km', 'km between stops', lambda v: f'{v:.1f}')} and "
-              f"{phrase('eup_per_day', 'pallets per day', lambda v: f'{v:.0f}')} (other inputs unchanged).")
+    second = f"At a main-haul price of CHF {X:.0f} per pallet the chain also beats the truck"
+    if works:
+        second += " with " + " or ".join(works)
+    if always:
+        second += (" for any " if not works else "; it does so for any ") + " and ".join(always)
+    if never:
+        second += ("; changing " if (works or always) else " only if other inputs change: changing ") + \
+                  " or ".join(never) + " alone does not get there"
+    answer = f"{first}. {second} (other inputs unchanged)."
     return {"base": {"road_cost_per_eup": base["results"]["road_cost_per_eup"],
                      "hub_cost_excl_mainhaul_per_eup": base["results"]["hub_cost_excl_mainhaul_per_eup"],
                      "mainhaul_max_per_eup": base["results"]["mainhaul_max_per_eup"],

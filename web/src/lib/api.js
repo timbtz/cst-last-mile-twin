@@ -26,7 +26,31 @@ export const api = {
   evaluate: (req) => post('/api/evaluate', req),
   sensitivity: (req) => post('/api/sensitivity', req),
   volumeCurve: (req) => post('/api/volume-curve', req),
+  breakeven: (req) => post('/api/breakeven', req),
+  cases: () => get('/api/cases'),
+  scenario: (caseId) => get(`/api/scenario/${caseId}`),
+  traffic: () => get('/api/traffic/profile'),
+  /** Resolves to null while the endpoint does not exist (checked in the OpenAPI document, so no failing request). */
+  bundling: async (caseId, req = {}) => {
+    const spec = await get('/openapi.json').catch(() => null);
+    if (!spec?.paths?.['/api/scenario/{case_id}/bundling']) return null;
+    return post(`/api/scenario/${caseId}/bundling`, req);
+  },
 };
+
+/**
+ * Routed day plan and hub comparison of a case (PyVRP, cached on disk by the server).
+ * One request per case and page; sections share the promise. A first, uncached solve can take 20–60 s,
+ * so callers start it from a button, never on page load.
+ */
+const solved = new Map();
+function once(key, path) {
+  if (!solved.has(key)) solved.set(key, post(path, {}).catch(err => { solved.delete(key); throw err; }));
+  return solved.get(key);
+}
+export const routedCase = (caseId) => once(`route:${caseId}`, `/api/scenario/${caseId}/route`);
+export const hubOptions = (caseId) => once(`hubs:${caseId}`, `/api/scenario/${caseId}/hubs`);
+export const isSolved = (kind, caseId) => solved.has(`${kind}:${caseId}`);
 
 /** Debounce that keeps only the latest call and drops stale responses. */
 export function latest(fn, wait = 120) {

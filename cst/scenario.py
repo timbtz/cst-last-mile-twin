@@ -462,3 +462,59 @@ def compare_options(I, con: sqlite3.Connection, case_id: str, *, shippers: list[
                  f"{hw:.0f} km/h beyond {routing.CITY_KM:.0f} km, heavy trucks only from 05:00 where the night ban applies, "
                  "congestion and fuel surcharges. Loading at the consolidation hub is counted in every option."),
     }
+
+
+# ------------------------------------------------------------------ bundling effect (handbook question 3)
+
+BUNDLING_ORDER = {"zurich": ["B1", "F1", "P1", "V1"]}     # the case narrative: bakery, + produce (step 2), + pharma, + vaccines
+
+
+def bundling(I, con: sqlite3.Connection, case_id: str, *, fleet_ids: dict[str, int] | None = None,
+             runtime_s: float = 5.0, seed: int = 1) -> dict:
+    """How does the cost per pallet change when more shippers share the same tours?
+    Step k adds one shipper. 'separate' = every shipper in the step runs its own last-mile tours from the
+    city hub; 'bundled' = one PyVRP solve for all of them together. Handling and hub space are the same
+    per pallet in both, so the difference is the bundling effect on the tours."""
+    from cst import cases, model
+    from math import isfinite
+    P = I.params
+    ids = [r[0] for r in con.execute("SELECT id FROM shipper WHERE case_id=?", (case_id,))]
+    vol = {sid: con.execute("SELECT SUM(eup_per_day) FROM demand WHERE shipper_id=?", (sid,)).fetchone()[0] or 0 for sid in ids}
+    pref = BUNDLING_ORDER.get(case_id)
+    order = ([s for s in pref if s in ids] if pref else sorted(ids, key=lambda s: -vol[s]))
+    order += [s for s in ids if s not in order]
+    labels = {r["id"]: r["label"] for r in con.execute("SELECT id, label FROM shipper WHERE case_id=?", (case_id,))}
+    fleet = routing.fleet_from_inputs(I, fleet_ids or cases.default_fleet(case_id), shift=(4.0, 16.0), max_shift_h=9.0)
+    hub = con.execute("SELECT id, label, lat, lon FROM node WHERE id=?", (DIST_HUB,)).fetchone()
+    depot = routing.Place(hub["id"], hub["label"], hub["lat"], hub["lon"])
+    wi = P.get("labour.wage_index", 1.0)
+    per_eup_fixed = (model.handling_per_step(I, P["handling.cost_level"], True, wi) + P["handling.cst_container_unload_chf"]
+                     + model.handling_per_step(I, P["handling.cost_level"], False, wi))
+
+    alone: dict[str, routing.RoutingResult] = {}
+    for sid in order:
+        _, st = routing_instance(con, [sid])
+        alone[sid] = routing.solve(depot, st, fleet, runtime_s=runtime_s, seed=seed)
+
+    steps = []
+    for k in range(1, len(order) + 1):
+        grp = order[:k]
+        _, st = routing_instance(con, grp)
+        q = sum(s.eup for s in st)
+        bundled = alone[grp[0]] if k == 1 else routing.solve(depot, st, fleet, runtime_s=runtime_s * 1.5, seed=seed)
+        sep_cost = sum(alone[s].cost_chf for s in grp)
+        hub_space = max(P["hub.min_area_m2"], P["hub.m2_per_daily_eup"] * q) * P["hub.rent_chf_m2_year"] / P["demand.operating_days_year"]
+        chain_sep = (sep_cost + hub_space) / q + per_eup_fixed
+        chain_bun = (bundled.cost_chf + hub_space) / q + per_eup_fixed
+        steps.append({
+            "label": ("" if k == 1 else "+ ") + labels[grp[-1]], "shippers": grp, "eup_per_day": q, "stops": len(st),
+            "lastmile_per_eup_separate": sep_cost / q, "lastmile_per_eup_bundled": bundled.cost_chf / q,
+            "cost_per_eup_separate": chain_sep, "cost_per_eup_bundled": chain_bun,
+            "saving_pct": 100 * (1 - chain_bun / chain_sep) if chain_sep and isfinite(chain_sep) else None,
+            "routes_separate": sum(len(alone[s].routes) for s in grp), "routes_bundled": len(bundled.routes),
+            "km_separate": sum(alone[s].distance_km for s in grp), "km_bundled": bundled.distance_km,
+            "feasible": bundled.feasible and all(alone[s].feasible for s in grp),
+        })
+    return {"case_id": case_id, "order": order, "steps": steps, "hub": depot.id,
+            "note": "Chain cost per pallet excludes the main haul; handling (3 steps) and hub space are identical in both columns, "
+                    "so the gap is the effect of sharing tours. All tours solved with PyVRP."}
