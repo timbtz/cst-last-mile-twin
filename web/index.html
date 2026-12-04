@@ -240,24 +240,24 @@
 <section class="section section--alt" id="routing">
   <div class="wrap">
     <p class="kicker"><b>08</b> — Routing</p>
-    <h2 class="h2 reveal">Next: optimal tours with PyVRP</h2>
-    <p class="sub reveal">The cost model uses a continuous approximation of tour length. Next we replace it with real tours: a heterogeneous fleet
-      (e-vans, e-cargo bikes, e-trucks) leaving the Zürich hub, time windows before 07:00, capacities in pallets, solved with PyVRP on road
-      distances from OpenRouteService.</p>
+    <h2 class="h2 reveal">Real tours with PyVRP</h2>
+    <p class="sub reveal">The cost model estimates tour length with a formula. Here we solve real tours for the whole city: one shared hub,
+      a mixed fleet (e-vans, refrigerated e-vans, e-cargo bikes) and every shipper's delivery windows. Distances are straight-line × 1.3 for
+      now; the formula estimate comes out about 15–20 % above the solved tours, so it errs on the safe side.</p>
     <div class="routing">
       <div class="panel routing__map"><div class="panel__head"><h3>Zürich delivery area</h3><span data-zurich-source></span></div>
         <canvas class="zurich-canvas" role="img" aria-label="Map of Zürich districts and customer locations"></canvas>
         <p class="small muted routing__caption"></p></div>
       <div class="panel routing__spec">
-        <div class="panel__head"><h3>The VRP we will solve</h3><span class="tag tag--plain">coming next</span></div>
+        <div class="panel__head"><h3>The VRP we solve</h3><span class="tag tag--plain">PyVRP 0.14</span></div>
         <div class="tex" data-tex="\min \sum_{k \in K} \Big( c^{fix}_{k} \cdot T_k + c^{km}_{k} \cdot D_k \Big)"></div>
         <ul class="spec-list">
           <li><b>Depot</b>: Zürich distribution hub, pallets arrive overnight by funicular</li>
           <li><b>Clients</b>: shops, pharmacies and restaurants with demand in pallets or roll containers</li>
           <li><b>Time windows</b>: before 07:00 (bakery), pharmacy opening, restaurant prep</li>
-          <li><b>Fleet</b>: e-vans 3.5 t, e-cargo bikes (1 pallet), e-trucks 18 t; rates from the data pack</li>
-          <li><b>Multi-trip</b>: vehicles reload at the hub between tours</li>
-          <li><b>Backhaul</b>: empties and returns go back up the funicular</li>
+          <li><b>Fleet</b>: e-vans 3.5 t, refrigerated e-vans (+20 % rate) for chilled produce, e-cargo bikes (one roll container, ~165 kg legal payload); rates from the data pack</li>
+          <li><b>Multi-trip</b>: vehicles reload at the hub between tours; one route = one driver shift (max 9 h)</li>
+          <li><b>Backhaul</b>: pickups (empties, returns) are supported by the model, not yet used in this scenario</li>
         </ul>
       </div>
     </div>

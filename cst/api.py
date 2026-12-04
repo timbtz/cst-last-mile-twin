@@ -207,6 +207,8 @@ def scenario_zurich():
         if r["shipper_id"] not in c["shippers"]:
             c["shippers"].append(r["shipper_id"])
     hub = dict(con.execute("SELECT id, label AS name, lat, lon FROM node WHERE id=?", (scenario.DIST_HUB,)).fetchone())
+    for r in summ["shippers"]:                       # numeric hours for the UI ("04:30" -> 4.5)
+        r["w0"], r["w1"] = scenario._h(r["w0"]), scenario._h(r["w1"])
     return {**summ, "customers": list(custs.values()), "hub": hub,
             "data_label": "customer locations: OpenStreetMap; volumes, windows: assumptions (docs/research/pharma-vaccine-scenario.md)"}
 
