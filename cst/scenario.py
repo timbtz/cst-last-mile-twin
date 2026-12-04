@@ -13,7 +13,7 @@ import random
 import sqlite3
 from pathlib import Path
 
-from cst import assumptions, routing
+from cst import assumptions, opendata, routing
 
 ZURICH = Path(__file__).resolve().parent.parent / "web" / "data" / "geo" / "zurich.json"
 
@@ -55,12 +55,14 @@ def customers_for(shipper: dict, pois: dict[str, list[dict]], rng: random.Random
         return chosen
     if kinds == "bakery+cafe":                       # 40 branches + 60 B2B cafés/hotels
         branches = rng.sample(pois.get("bakery", []), min(40, len(pois.get("bakery", []))))
-        b2b = rng.sample(pois.get("cafe", []), min(60, len(pois.get("cafe", []))))
+        cafes = opendata.gastro_outlets("cafe") or pois.get("cafe", [])     # official register first
+        b2b = rng.sample(cafes, min(60, len(cafes)))
         used["b2b"] = b2b
         return [{**b, "role": "branch"} for b in branches] + [{**c, "role": "b2b"} for c in b2b]
     if kinds == "restaurant+cafe":                   # 300 restaurants; ~30 shared with the bakery's B2B cafés
         shared = used.get("b2b", [])[:30]
-        pool = [p for p in pois.get("restaurant", []) if p["id"] not in {s["id"] for s in shared}]
+        restaurants = opendata.gastro_outlets("restaurant") or pois.get("restaurant", [])   # official register first
+        pool = [p for p in restaurants if p["id"] not in {s["id"] for s in shared}]
         return shared + rng.sample(pool, min(n - len(shared), len(pool)))
     raise ValueError(kinds)
 
@@ -88,15 +90,22 @@ def build(con: sqlite3.Connection, seed: int = 2026, path: Path = ZURICH) -> dic
                     (s["id"], CASE_ID, s["label"], s["sector"], origin_node, s["temp_class"], s["kg_per_rc"], s["night_ban"],
                      BASELINE_VEHICLE[s["sector"]], "assumption", s["source_ref"], s.get("note")))
         custs = customers_for(s, pois, rng, used)
+        # keep the shipper's researched total volume when drop sizes are weighted by outlet size
+        weights = [opendata.food_service_size_weight(c.get("district")) for c in custs] if s["id"] == "F1" else []
+        size_norm = len(weights) / sum(weights) if weights and sum(weights) else 1.0
         rc_total = 0.0
         for c in custs:
+            official = str(c["id"]).startswith("ozh:")
             con.execute("INSERT OR IGNORE INTO node (id, kind, label, lat, lon, attrs_json, origin, source_ref) VALUES (?,?,?,?,?,?,?,?)",
                         (c["id"], "customer", c.get("name") or c["kind"], c["lat"], c["lon"],
-                         json.dumps({"poi_kind": c["kind"], "district": c.get("district"), "brand": c.get("brand")}),
-                         "research", "OpenStreetMap (ODbL) via zurich.json"))
+                         json.dumps({"poi_kind": c["kind"], "district": c.get("district"), "brand": c.get("brand"),
+                                     "official": official}),
+                         "research", "Stadt Zürich Gastwirtschaftsbetriebe (CC0)" if official else "OpenStreetMap (ODbL) via zurich.json"))
             rc = s["rc_per_drop"]
             if s["id"] == "B1":
                 rc = 1.5 if c.get("role") == "branch" else 0.3
+            if s["id"] == "F1":                      # outlet size from STATENT (food-service employees per workplace)
+                rc *= size_norm * opendata.food_service_size_weight(c.get("district"))
             for (w0, w1) in s["windows"]:                 # one drop per delivery window
                 con.execute("INSERT INTO demand (shipper_id, customer_node, eup_per_day, roll_containers_per_day, window_start, window_end, "
                             "service_min, returns_eup, origin, source_ref) VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -134,11 +143,10 @@ def routing_instance(con: sqlite3.Connection, shippers: list[str], *, bundle: bo
     # City access rules (old-town zones 05:00, Kreis 4 05:30) apply to the routed vans as they do to the
     # baseline trucks; applied to all vehicles here (conservative for cargo bikes, which are exempt).
     access = con.execute("SELECT value FROM parameter WHERE key='city.motor_access_h'").fetchone()[0]
-    floor = {**ACCESS_DISTRICTS, "kreis_1": access}
     stops: list[routing.Stop] = []
     for r in con.execute(q, shippers):
         district = json.loads(r["attrs_json"] or "{}").get("district") if "attrs_json" in r.keys() else None
-        w0 = max(_h(r["window_start"]), floor.get(district, 0.0))
+        w0 = max(_h(r["window_start"]), access_floor(con, district, r["lat"], r["lon"]))
         w = (min(w0, _h(r["window_end"]) - 0.25), _h(r["window_end"]))
         eup = r["eup_per_day"]
         kg = r["kg_per_rc"] * RC_PER_EUP
@@ -528,10 +536,16 @@ def bundling(I, con: sqlite3.Connection, case_id: str, *, fleet_ids: dict[str, i
                     "so the gap is the effect of sharing tours. All tours solved with PyVRP."}
 
 
-def access_floor(con: sqlite3.Connection, district: str | None) -> float:
-    """Earliest motor-vehicle delivery for a district (Kreis 1 old town 05:00, Kreis 4 05:30, else none)."""
+def access_floor(con: sqlite3.Connection, district: str | None, lat: float | None = None, lon: float | None = None) -> float:
+    """Earliest motor-vehicle delivery: inside the official pedestrian zones 05:00 (parameter city.motor_access_h;
+    polygons from Open Data Zürich), Kreis 4 night-driving ban until 05:30, else none. Without the zones file the
+    whole of Kreis 1 is treated as old town."""
     access = con.execute("SELECT value FROM parameter WHERE key='city.motor_access_h'").fetchone()[0]
-    return {**ACCESS_DISTRICTS, "kreis_1": access}.get(district, 0.0)
+    floor = ACCESS_DISTRICTS.get(district, 0.0)
+    ped = opendata.in_pedestrian_zone(lat, lon) if lat is not None and lon is not None else None
+    if ped is None:
+        ped = district == "kreis_1"
+    return max(floor, access) if ped else floor
 
 
 TYPE_LABELS = {"pharmacy": "Pharmacies", "bakery": "Bakery shops", "cafe": "Cafés", "restaurant": "Restaurants",

@@ -21,7 +21,7 @@ const short = s => String(s).replace('Hub Zürich ', '');
 const segShort = s => s.label.split('→')[0].trim();
 
 export async function initConfigurator(root) {
-  const ctl = $('#cfg-controls', root), partnersEl = $('#cfg-partners', root), statusEl = $('#cfg-status', root), resultEl = $('#cfg-result', root), delivEl = $('#cfg-deliverables', root);
+  const ctl = $('#cfg-controls', root), custEl = $('#cfg-customers', root), partnersEl = $('#cfg-partners', root), statusEl = $('#cfg-status', root), resultEl = $('#cfg-result', root), delivEl = $('#cfg-deliverables', root);
   const box = $('.cfg__mapbox', root), legendEl = $('#cfg-legend', root), hud = $('#cfg-hud', root);
 
   let G;
@@ -48,12 +48,18 @@ export async function initConfigurator(root) {
   const typeVar = id => TYPE_TOKENS[Math.max(0, TYPES.findIndex(t => t.id === id)) % TYPE_TOKENS.length];
   const carrierVar = id => CARRIER_TOKENS[Math.max(0, CARRIERS.findIndex(c => c.id === id)) % CARRIER_TOKENS.length];
   const carrierOf = route => String(route.vehicle_id).split('|')[0];
+  const DISTRICTS = [...new Set(G.customers.map(c => c.district).filter(Boolean))].sort((a, b) => Number(a.split('_')[1]) - Number(b.split('_')[1]));
+  const WINDOWS = [...new Set(G.customers.map(c => window2(c.window)))].sort();
+  const EUP_MAX = Math.ceil(Math.max(...G.customers.map(c => c.eup)));
+  const kreis = d => String(d || '').replace('kreis_', 'Kreis ');
   const S = {
     defaults: null,                       // the default request as the server reports it
     sites: new Set(net.depots.map(d => d.id)), custom: [],
     segments: new Set(G.segments.map(s => s.id)), types: new Set(TYPES.map(t => t.id)), carriers: new Set(CARRIERS.map(c => c.id)),
     max_depots: FALLBACK.max_depots, budget_chf: FALLBACK.budget_chf, horizon_years: FALLBACK.horizon_years, price_discount: FALLBACK.price_discount,
     cheap: false, baseX: null,
+    // customer selection: filters (district, window, size) and per-customer overrides set by hand
+    districts: new Set(DISTRICTS), win: '', eupMin: 0, eupMax: EUP_MAX, excluded: new Set(), required: new Set(), boxMode: false, brush: 'exclude', search: '',
     result: null, resultKey: null, show: 'best', adding: false, running: null, trips: new Map(), three: true,
   };
   const optionsOf = () => ({
@@ -62,15 +68,32 @@ export async function initConfigurator(root) {
     carriers: CARRIERS.map(c => c.id).filter(id => S.carriers.has(id)),
     candidate_ids: (S.custom.length || S.sites.size !== net.depots.length) ? [...net.depots.map(d => d.id).filter(id => S.sites.has(id)), ...S.custom.map(c => c.id)] : null,
     max_depots: S.max_depots, budget_chf: S.budget_chf, horizon_years: S.horizon_years, price_discount: S.price_discount, runtime_s: S.defaults?.runtime_s ?? FALLBACK.runtime_s,
+    ...selectionOf(),
   });
+  /** Does the customer pass the segment filters (type, shipper, district)? These go to the API as lists. */
+  const inScope = c => (c.segments || [c.segment]).some(id => S.segments.has(id)) && (!c.customer_type || S.types.has(c.customer_type)) && (!c.district || S.districts.has(c.district));
+  /** Window and size filters have no API field: customers they remove are sent as exclude_customers. */
+  const passFine = c => (!S.win || window2(c.window) === S.win) && c.eup >= S.eupMin - 1e-9 && c.eup <= S.eupMax + 1e-9;
+  /** 'out' (filtered away) · 'excluded' (by hand) · 'must' (must be served) · 'in'. */
+  const stateOf = c => (!inScope(c) || !passFine(c) ? 'out' : S.excluded.has(c.id) ? 'excluded' : S.required.has(c.id) ? 'must' : 'in');
+  function selectionOf() {
+    const out = {};
+    if (S.districts.size !== DISTRICTS.length) out.districts = DISTRICTS.filter(d => S.districts.has(d));
+    const ex = G.customers.filter(c => inScope(c) && (!passFine(c) || S.excluded.has(c.id))).map(c => c.id);
+    const req = G.customers.filter(c => stateOf(c) === 'must').map(c => c.id);
+    if (ex.length) out.exclude_customers = ex;
+    if (req.length) out.require_customers = req;
+    return out;
+  }
   const OVERRIDE = { 'mainhaul.price_chf_eup': CHEAP_X };
   const isDefault = () => !!S.defaults && JSON.stringify(optionsOf()) === S.defaults.key;
   /** The request body: {} (or only the override) for the pre-computed scenarios, the full options otherwise. */
   const requestOf = () => ({ ...(isDefault() ? {} : optionsOf()), ...(S.cheap ? { overrides: OVERRIDE } : {}) });
   const keyOf = req => JSON.stringify(req);
   const dirty = () => !S.result || keyOf(requestOf()) !== S.resultKey;
-  const valid = () => { const o = optionsOf(); return o.shippers.length && o.carriers.length && (o.customer_types === null || o.customer_types.length) && (o.candidate_ids === null || o.candidate_ids.length); };
-  const included = c => S.segments.has(c.segment) && (!c.customer_type || S.types.has(c.customer_type));
+  const selected = () => G.customers.filter(c => { const st = stateOf(c); return st === 'in' || st === 'must'; });
+  const valid = () => { const o = optionsOf(); return o.shippers.length && o.carriers.length && (o.customer_types === null || o.customer_types.length) && (o.candidate_ids === null || o.candidate_ids.length) && selected().length > 0; };
+  const included = c => { const st = stateOf(c); return st === 'in' || st === 'must'; };
 
   function adopt(D) {
     const p = D.params || {};
@@ -81,8 +104,10 @@ export async function initConfigurator(root) {
     S.carriers = new Set(p.carriers || CARRIERS.map(c => c.id));
     S.sites = new Set(net.depots.map(d => d.id)); S.custom = [];
     S.cheap = false; S.baseX = p.mainhaul_price_chf_eup ?? null;
+    S.districts = new Set(DISTRICTS); S.win = ''; S.eupMin = 0; S.eupMax = EUP_MAX; S.excluded = new Set(); S.required = new Set();
     S.defaults = { runtime_s: p.runtime_s ?? FALLBACK.runtime_s, key: null };
     S.defaults.key = JSON.stringify(optionsOf());
+    S.defaults.sliders = [S.max_depots, S.budget_chf, S.horizon_years, S.price_discount];
   }
 
   // ── map ──
@@ -106,6 +131,63 @@ export async function initConfigurator(root) {
   }
   function set3d(on) { S.three = on; net.set3d(on); camera(); drawMap(); }
 
+  const BRUSH = { include: 'included', must: 'must-serve', exclude: 'excluded' };
+  const custStyle = c => {
+    const st = stateOf(c);
+    if (st === 'out') return { color: tokens().faint, op: 0.18 };
+    if (st === 'excluded') return { color: tokens().faint, op: 0.5, cross: true };
+    return { color: typeColor(c), ring: st === 'must' ? tokens().text : null };
+  };
+  const boxBtn = () => html('button', { class: 'btn btn--ghost btn--sm cfg-box', type: 'button', 'aria-pressed': String(S.boxMode), text: 'Box select', title: 'Drag a rectangle on the map (or hold Shift and drag) to set every customer inside',
+    onclick: () => setBoxMode(!S.boxMode) }, hud);
+  function setBoxMode(on) {
+    S.boxMode = on;
+    if (on) { S.show = 'inputs'; S.adding = false; city.map.dragPan.disable(); city.map.touchZoomRotate.disable(); } else { city.map.dragPan.enable(); city.map.touchZoomRotate.enable(); }
+    box.classList.toggle('is-boxing', on);
+    status(); drawMap(); customersPanel();
+  }
+  function setCustomer(c, to) {
+    S.excluded.delete(c.id); S.required.delete(c.id);
+    if (to === 'exclude') S.excluded.add(c.id); else if (to === 'must') S.required.add(c.id);
+  }
+  const cycle = c => { const st = stateOf(c); if (st === 'out') return; setCustomer(c, st === 'in' ? 'must' : st === 'must' ? 'exclude' : 'include'); };
+
+  // rectangle selection: Shift + drag, or plain drag while "Box select" is on (pointer events, so touch works too)
+  {
+    const canvas = city.map.getCanvasContainer(), rect = html('div', { class: 'cfg-rect', hidden: true }, box);
+    let start = null;
+    city.map.boxZoom.disable();
+    const pos = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    canvas.addEventListener('pointerdown', e => {
+      if (S.running || !(S.boxMode || e.shiftKey) || e.button > 0) return;
+      start = pos(e); e.preventDefault(); e.stopPropagation();
+      city.map.dragPan.disable();
+      canvas.setPointerCapture?.(e.pointerId);
+    }, true);
+    canvas.addEventListener('pointermove', e => {
+      if (!start) return;
+      const [x, y] = pos(e);
+      Object.assign(rect.style, { left: `${Math.min(x, start[0])}px`, top: `${Math.min(y, start[1])}px`, width: `${Math.abs(x - start[0])}px`, height: `${Math.abs(y - start[1])}px` });
+      rect.hidden = false;
+    }, true);
+    const end = e => {
+      if (!start) return;
+      const [x, y] = pos(e), x0 = Math.min(x, start[0]), x1 = Math.max(x, start[0]), y0 = Math.min(y, start[1]), y1 = Math.max(y, start[1]);
+      start = null; rect.hidden = true;
+      if (!S.boxMode) city.map.dragPan.enable();
+      if (x1 - x0 < 6 || y1 - y0 < 6) return;
+      let n = 0;
+      for (const c of G.customers) {
+        if (stateOf(c) === 'out') continue;
+        const p = city.map.project([c.lon, c.lat]);
+        if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) { setCustomer(c, S.brush); n++; }
+      }
+      if (n) { S.show = 'inputs'; changed(false); }
+    };
+    canvas.addEventListener('pointerup', end, true);
+    canvas.addEventListener('pointercancel', () => { start = null; rect.hidden = true; if (!S.boxMode) city.map.dragPan.enable(); }, true);
+  }
+
   function drawMap() {
     const showPlan = S.result && !dirty() && S.show !== 'inputs';
     clear(legendEl); clear(hud);
@@ -116,7 +198,7 @@ export async function initConfigurator(root) {
       simClock.enable(false); net.setArrivals(null);
       const maxCapex = Math.max(1, ...net.depots.map(d => d.capex_chf || 0));
       net.render({
-        cust: c => (included(c) ? { color: typeColor(c) } : { color: tokens().faint, op: 0.25 }),
+        cust: custStyle,
         depot: d => (S.sites.has(d.id) || d.kind === 'custom' ? { ...depotBase(d), halo: d.kind === 'custom' } : { fill: casing(), stroke: tokens().muted, op: 0.35 }),
         depotNote: d => (d.kind === 'custom' ? 'your site · click to remove' : S.sites.has(d.id) ? 'offered to the solver · click to exclude' : 'excluded · click to include'),
         columns: d => (d.kind === 'custom' ? { h: 120, color: tokens().road } : S.sites.has(d.id) ? { h: 60 + 260 * (d.capex_chf || 0) / maxCapex, color: d.kind === 'cst_hub' ? tokens().cst : cssVar(KIND_TOKEN[d.kind] || '--muted') } : null),
@@ -125,8 +207,9 @@ export async function initConfigurator(root) {
       });
       for (const t of TYPES) if (S.types.has(t.id)) leg(`var(${typeVar(t.id)})`, t.label);
       leg('var(--cst)', 'CST city hub'); leg('var(--lastmile)', `candidate site${S.three ? ' (column = investment)' : ''}`);
-      html('span', { class: 'status', text: S.adding ? 'Click the map to place your site' : 'Click a site to include or exclude it' }, hud);
-      view3d();
+      leg('var(--text)', 'ring: must serve'); leg('var(--faint)', '× excluded');
+      html('span', { class: 'status', text: S.adding ? 'Click the map to place your site' : S.boxMode ? `Drag a box: customers inside → ${BRUSH[S.brush]}` : 'Click a site or a customer to change it' }, hud);
+      boxBtn(); view3d();
       return;
     }
     const plan = S.show === 'baseline' ? S.result.baseline : S.result.best;
@@ -135,7 +218,7 @@ export async function initConfigurator(root) {
     const trips = S.trips.get(plan);
     net.setArrivals(plan.routes);
     net.render({
-      cust: c => (!included(c) ? null : unserved.has(c.id) || !plan.assignment?.[c.id] ? { color: tokens().faint, op: 0.5 } : { color: typeColor(c) }),
+      cust: c => (!included(c) ? (stateOf(c) === 'excluded' ? custStyle(c) : null) : unserved.has(c.id) || !plan.assignment?.[c.id] ? { color: tokens().faint, op: 0.5 } : { color: typeColor(c), ring: S.required.has(c.id) ? tokens().text : null }),
       custNote: c => (plan.assignment?.[c.id] ? `served from ${short(opened.get(plan.assignment[c.id])?.name || '')}` : 'not served: it would cost more than it pays'),
       depot: d => (opened.has(d.id) ? { fill: tokens().accent, stroke: '#ffffff', halo: true } : S.sites.has(d.id) || d.kind === 'custom' ? { ...depotBase(d), op: 0.3 } : null),
       depotNote: d => (opened.has(d.id) ? `opened by the solver · ${fmt(opened.get(d.id).eup, 0)} pallets a day` : 'offered, not opened'),
@@ -167,6 +250,12 @@ export async function initConfigurator(root) {
     if (id.startsWith('custom:')) S.custom = S.custom.filter(c => c.id !== id);
     else if (S.sites.has(id)) S.sites.delete(id); else S.sites.add(id);
     changed();
+  };
+  net.onCustomerClick = id => {
+    const c = net.nodeById.get(id);
+    if (S.running || S.adding || !c) return;
+    cycle(c); S.show = 'inputs';
+    changed(false);
   };
   net.onMapClick = ll => {
     if (!S.adding || S.running) return;
@@ -230,9 +319,9 @@ export async function initConfigurator(root) {
 
     const run = html('div', { class: 'cfg-run' }, ctl);
     html('button', { class: 'btn cfg-run__go', type: 'button', text: S.running ? 'Optimising…' : 'Optimise', disabled: !!S.running || !valid(), onclick: optimise }, run);
-    html('button', { class: 'btn btn--ghost btn--sm cfg-run__reset', type: 'button', text: 'Reset to base', disabled: !!S.running || !S.defaults || (isDefault() && !S.cheap),
+    html('button', { class: 'btn btn--ghost btn--sm cfg-run__reset', type: 'button', text: 'Reset to base scenario', disabled: !!S.running || !S.defaults || (isDefault() && !S.cheap),
       onclick: () => { defaultDesign().then(D => { adopt(D); setResult(D); }).catch(() => {}); } }, run);
-    if (!valid()) html('p', { class: 'cfg-hint', text: 'Pick at least one site, one shipper, one customer type and one carrier.' }, run);
+    if (!valid()) html('p', { class: 'cfg-hint', text: 'Pick at least one site, one shipper, one customer type, one carrier and one customer.' }, run);
   }
 
   function changed(rebuild = true) {
@@ -240,7 +329,7 @@ export async function initConfigurator(root) {
       const go = $('.cfg-run__go', ctl); if (go) go.disabled = !!S.running || !valid();
       const reset = $('.cfg-run__reset', ctl); if (reset) reset.disabled = !!S.running || !S.defaults || (isDefault() && !S.cheap);
     }
-    status(); drawMap(); partners();
+    status(); drawMap(); partners(); customersPanel(); writeUrl();
   }
 
   // ── run ──
@@ -265,7 +354,7 @@ export async function initConfigurator(root) {
       const el = html('div', { class: 'cfg-status' }, statusEl);
       const x = S.result.params?.mainhaul_price_chf_eup;
       html('b', { text: S.resultScenario === 'base' ? `Base scenario (CST main haul CHF ${fmt(x, 0)}/pallet)` : S.resultScenario === 'cheap' ? `Cheaper main haul (CHF ${fmt(x, 0)}/pallet)` : `Your configuration (main haul CHF ${fmt(x, 0)}/pallet)` }, el);
-      el.appendChild(originTag('live', S.result.cached ? 'pre-computed optimum' : 'solved now'));
+      el.appendChild(originTag('live', !S.result.cached ? 'solved now' : S.resultScenario === 'custom' ? 'cached result' : 'pre-computed optimum'));
       html('span', { class: 'muted', text: 'Map shows' }, el);
       const tabs = html('span', { class: 'tabs tabs--sm', role: 'tablist' }, el);
       for (const [k, label] of [['best', 'Optimised plan'], ['baseline', S.result.baseline?.label || 'Baseline'], ['inputs', 'Options']]) {
@@ -279,7 +368,8 @@ export async function initConfigurator(root) {
     const req = requestOf(), key = keyOf(req), scenario = isDefault() ? (S.cheap ? 'cheap' : 'base') : 'custom';
     S.running = { abort: new AbortController(), t0: performance.now(), timer: 0 };
     S.adding = false;
-    controls(); status(); partners();
+    if (S.boxMode) { S.boxMode = false; city.map.dragPan.enable(); city.map.touchZoomRotate.enable(); box.classList.remove('is-boxing'); }
+    controls(); status(); partners(); customersPanel();
     let err = null;
     try {
       const D = scenario === 'base' ? await defaultDesign() : await runDesign(req, S.running.abort.signal);
@@ -290,12 +380,170 @@ export async function initConfigurator(root) {
       err = e.name === 'AbortError' ? 'Cancelled. The previous result is still shown.' : `The solver did not answer: ${e.message}`;
     }
     clearInterval(S.running.timer); S.running = null;
-    controls(); status(err); drawMap(); partners();
+    controls(); status(err); drawMap(); partners(); customersPanel();
   }
 
   function setResult(D, key = keyOf(requestOf()), scenario = 'base') {
     S.result = D; S.resultKey = key; S.resultScenario = scenario; S.show = 'best';
-    controls(); status(); camera(); drawMap(); partners(); results(); deliverables();
+    controls(); status(); camera(); drawMap(); partners(); customersPanel(); results(); deliverables(); writeUrl();
+  }
+
+  // ── customer selection: filters, summary, searchable list ──
+  function customersPanel() {
+    clear(custEl);
+    const sel = selected(), must = sel.filter(c => S.required.has(c.id)), byHand = G.customers.filter(c => stateOf(c) === 'excluded');
+    const sum = (list, f) => list.reduce((a, c) => a + f(c), 0);
+    const head = html('div', { class: 'panel__head' }, custEl);
+    html('h3', { text: 'Customer selection' }, head);
+    const tg = html('span', { class: 'pp-tags' }, head);
+    tg.appendChild(originTag('research', 'addresses: OSM')); tg.appendChild(originTag('assumption', 'volumes, windows'));
+    html('p', { class: 'panel__sub', text: 'Segment the customers with the filters, then fine-tune on the map: click a customer to cycle included → must serve → excluded, or drag a box.' }, custEl);
+
+    // filters
+    const filters = html('div', { class: 'cfg-filters' }, custEl);
+    const chips = (label, items, set, text, count, onAll) => {
+      const row = html('div', { class: 'cfg-filter' }, filters);
+      html('span', { class: 'cfg-filter__l', text: label }, row);
+      const wrap = html('div', { class: 'cfg-chips' }, row);
+      for (const it of items) {
+        html('button', { class: 'cfg-chip', type: 'button', 'aria-pressed': String(set.has(it)), disabled: !!S.running, html: `${text(it)} <small class="num">${fmt(count(it))}</small>`,
+          onclick: () => { if (set.has(it)) set.delete(it); else set.add(it); changed(); } }, wrap);
+      }
+      html('button', { class: 'cfg-chip cfg-chip--all', type: 'button', disabled: !!S.running, text: set.size === items.length ? 'none' : 'all',
+        onclick: () => { if (set.size === items.length) set.clear(); else for (const it of items) set.add(it); onAll?.(); changed(); } }, wrap);
+    };
+    const n = f => G.customers.filter(f).length;
+    chips('Type', TYPES.map(t => t.id), S.types, id => `<i class="dot" style="background:var(${typeVar(id)})"></i> ${esc(TYPES.find(t => t.id === id).label)}`, id => n(c => c.customer_type === id));
+    chips('Shipper', G.segments.map(s => s.id), S.segments, id => esc(segShort(net.segById.get(id))), id => n(c => (c.segments || [c.segment]).includes(id)));
+    chips('District', DISTRICTS, S.districts, d => esc(kreis(d)), d => n(c => c.district === d));
+    const row = html('div', { class: 'cfg-filter' }, filters);
+    html('span', { class: 'cfg-filter__l', text: 'Window' }, row);
+    const fine = html('div', { class: 'cfg-chips' }, row);
+    const selWin = html('select', { class: 'cfg-select', 'aria-label': 'Delivery window', disabled: !!S.running }, fine);
+    html('option', { value: '', text: 'any delivery window' }, selWin);
+    for (const w of WINDOWS) html('option', { value: w, text: `${w} (${fmt(n(c => window2(c.window) === w))})` }, selWin);
+    selWin.value = S.win;
+    selWin.addEventListener('change', () => { S.win = selWin.value; changed(); });
+    html('span', { class: 'cfg-filter__l cfg-filter__l--in', text: 'Size' }, fine);
+    const num = (key, label) => {
+      const i = html('input', { class: 'cfg-num', type: 'number', min: 0, max: EUP_MAX, step: 0.1, value: S[key], 'aria-label': label, disabled: !!S.running }, fine);
+      i.addEventListener('change', () => { S[key] = Math.max(0, Math.min(EUP_MAX, Number(i.value) || 0)); if (S.eupMin > S.eupMax) S.eupMax = S.eupMin; changed(); });
+    };
+    num('eupMin', 'Smallest drop in pallets'); html('span', { class: 'small muted', text: 'to' }, fine); num('eupMax', 'Largest drop in pallets');
+    html('span', { class: 'small muted', text: 'pallets per day' }, fine);
+
+    // map tools
+    const tools = html('div', { class: 'controls cfg-tools' }, custEl);
+    const tool = (text, title, fn, pressed) => html('button', { class: 'btn btn--ghost btn--sm', type: 'button', text, title, disabled: !!S.running, 'aria-pressed': pressed == null ? null : String(pressed), onclick: fn }, tools);
+    tool('Box select', 'Drag a rectangle on the map; Shift + drag works without this switch', () => { setBoxMode(!S.boxMode); if (S.boxMode) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, S.boxMode);
+    const brush = html('span', { class: 'tabs tabs--sm', role: 'tablist', 'aria-label': 'What a box does' }, tools);
+    for (const [k, label] of [['include', 'box includes'], ['must', 'box = must serve'], ['exclude', 'box excludes']]) {
+      html('button', { type: 'button', role: 'tab', 'aria-selected': String(S.brush === k), text: label, onclick: () => { S.brush = k; status(); drawMap(); customersPanel(); } }, brush);
+    }
+    tool('Only those in view', 'Exclude every customer outside the current map view', () => {
+      const cv = city.map.getCanvas(), w = cv.clientWidth, h = cv.clientHeight;
+      for (const c of G.customers) { if (stateOf(c) === 'out') continue; const p = city.map.project([c.lon, c.lat]); if (p.x < 0 || p.y < 0 || p.x > w || p.y > h) setCustomer(c, 'exclude'); else if (S.excluded.has(c.id)) setCustomer(c, 'include'); }
+      S.show = 'inputs'; changed();
+    });
+    tool('Invert', 'Swap included and excluded customers', () => { for (const c of G.customers) { const st = stateOf(c); if (st === 'excluded') setCustomer(c, 'include'); else if (st !== 'out') setCustomer(c, 'exclude'); } S.show = 'inputs'; changed(); });
+    tool('Clear', 'Forget every customer set by hand (must-serve and excluded)', () => { S.excluded.clear(); S.required.clear(); changed(); });
+    const copy = tool('Copy link', 'Copy a link that reopens this selection', async () => {
+      try { await navigator.clipboard.writeText(window.location.href); copy.textContent = 'Link copied'; } catch { copy.textContent = 'Copy the address bar'; }
+      setTimeout(() => { copy.textContent = 'Copy link'; }, 1600);
+    });
+
+    // summary
+    const kp = html('dl', { class: 'cfg-kpis cfg-kpis--sm' }, custEl);
+    const k = (label, value, sub = '') => html('div', { html: `<dt>${label}</dt><dd class="num">${value}</dd><small>${sub}</small>` }, kp);
+    k('Selected customers', `${fmt(sel.length)} / ${fmt(G.customers.length)}`, TYPES.map(t => [t, sel.filter(c => c.customer_type === t.id).length]).filter(x => x[1]).map(([t, m]) => `${fmt(m)} ${esc(t.label.toLowerCase())}`).join(' · '));
+    k('Pallets per day', fmt(sum(sel, c => c.eup), 0), `${fmt(sum(sel, c => c.eup) / Math.max(1, sel.length), 2)} per customer`);
+    k('Revenue per day if all are served', chf(sum(sel, c => c.revenue_chf), 0), 'at the price in the model graph');
+    k('Set by hand', `${fmt(must.length)} must · ${fmt(byHand.length)} out`, 'ring = must serve, × = excluded');
+
+    // what the optimiser did with the selection (only while the result belongs to these inputs)
+    const plan = S.result && !dirty() ? S.result.best : null;
+    const dropped = plan ? new Set(plan.unserved || []) : null;
+    if (plan) {
+      const lost = sel.filter(c => dropped.has(c.id) || !plan.assignment?.[c.id]);
+      const byType = TYPES.map(t => [t.label.toLowerCase(), lost.filter(c => c.customer_type === t.id).length]).filter(x => x[1]);
+      html('p', { class: 'cfg-why', html: lost.length
+        ? `<b>The optimiser dropped ${fmt(lost.length)} of your ${fmt(sel.length)} selected customers</b> (${byType.map(([l, m]) => `${fmt(m)} ${esc(l)}`).join(', ')}): at a main haul of CHF ${fmt(S.result.params?.mainhaul_price_chf_eup, 0)} per pallet their contribution is ≤ 0, so serving them would lower profit. Mark a customer "must serve" to force it in.${byHand.length ? ` Separately, <b>you excluded ${fmt(byHand.length)}</b> by hand.` : ''}`
+        : `<b>All ${fmt(sel.length)} selected customers are served.</b>${byHand.length ? ` You excluded ${fmt(byHand.length)} by hand.` : ''}` }, custEl);
+    }
+
+    // list
+    const bar = html('div', { class: 'cfg-listbar' }, custEl);
+    const search = html('input', { class: 'givens__filter cfg-search', type: 'search', placeholder: 'Search customers by name…', 'aria-label': 'Search customers by name', value: S.search }, bar);
+    const only = html('select', { class: 'cfg-select', 'aria-label': 'Which customers to list' }, bar);
+    for (const [v, t] of [['sel', 'selected'], ['must', 'must serve'], ['excluded', 'excluded by you'], ...(plan ? [['dropped', 'dropped by the optimiser']] : []), ['all', 'all in the filters']]) html('option', { value: v, text: t }, only);
+    only.value = S.listMode && [...only.options].some(o => o.value === S.listMode) ? S.listMode : 'sel';
+    const listEl = html('div', { class: 'cfg-list' }, custEl);
+    const LABEL = { in: 'included', must: 'must serve', excluded: 'excluded' };
+    const drawList = () => {
+      clear(listEl);
+      const q = S.search.trim().toLowerCase(), mode = only.value;
+      const rows = G.customers.filter(c => {
+        const st = stateOf(c);
+        if (st === 'out') return false;
+        if (q && !String(c.name || '').toLowerCase().includes(q)) return false;
+        return mode === 'all' || (mode === 'sel' && st !== 'excluded') || (mode === 'must' && st === 'must') || (mode === 'excluded' && st === 'excluded')
+          || (mode === 'dropped' && st !== 'excluded' && plan && (dropped.has(c.id) || !plan.assignment?.[c.id]));
+      });
+      const tb = html('table', { class: 'pp-table cfg-table' }, listEl);
+      html('tr', { html: `<th>Customer</th><th>District</th><th>Pallets</th><th>Window</th>${plan ? '<th>Result</th>' : ''}<th>Selection</th>` }, tb);
+      for (const c of rows.slice(0, 60)) {
+        const st = stateOf(c), served = plan ? !!plan.assignment?.[c.id] && !dropped.has(c.id) : null;
+        const tr = html('tr', { class: st === 'excluded' ? 'is-off' : '', html: `<td><i class="dot" style="background:var(${typeVar(c.customer_type)})"></i> ${esc(c.name || 'Customer')}<small>${esc(segShort(net.segById.get(c.segment) || { label: c.segment }))}</small></td>
+          <td class="n">${esc(kreis(c.district))}</td><td class="n">${fmt(c.eup, 2)}</td><td class="n">${window2(c.window)}</td>
+          ${plan ? `<td class="n">${st === 'excluded' ? '<span class="muted">excluded by you</span>' : served ? 'served' : '<span style="color:var(--warn)">dropped: contribution ≤ 0</span>'}</td>` : ''}` }, tb);
+        html('button', { class: `cfg-state cfg-state--${st}`, type: 'button', text: LABEL[st], title: 'Click to cycle: included → must serve → excluded', disabled: !!S.running,
+          onclick: () => { cycle(c); changed(false); } }, html('td', { class: 'n' }, tr));
+      }
+      html('p', { class: 'small muted', text: rows.length > 60 ? `Showing 60 of ${fmt(rows.length)}. Narrow the list with the search or the filters.` : `${fmt(rows.length)} customer${rows.length === 1 ? '' : 's'}.` }, listEl);
+    };
+    search.addEventListener('input', () => { S.search = search.value; drawList(); });
+    only.addEventListener('change', () => { S.listMode = only.value; drawList(); });
+    drawList();
+  }
+
+  // ── the configuration in the URL (?c=…), so a scenario can be shared ──
+  const idx = new Map(G.customers.map((c, i) => [c.id, i]));
+  function writeUrl() {
+    if (!S.defaults) return;
+    const o = {};
+    const diff = (key, set, all) => { if (set.size !== all.length) o[key] = all.filter(x => set.has(x)); };
+    diff('t', S.types, TYPES.map(t => t.id)); diff('s', S.segments, G.segments.map(x => x.id)); diff('k', S.carriers, CARRIERS.map(x => x.id));
+    diff('d', S.districts, DISTRICTS); diff('j', S.sites, net.depots.map(d => d.id));
+    if (S.custom.length) o.u = S.custom.map(c => [c.lat, c.lon]);
+    if (S.win) o.w = S.win;
+    if (S.eupMin > 0 || S.eupMax < EUP_MAX) o.z = [S.eupMin, S.eupMax];
+    if (S.excluded.size) o.x = [...S.excluded].map(id => idx.get(id)).filter(i => i != null);
+    if (S.required.size) o.r = [...S.required].map(id => idx.get(id)).filter(i => i != null);
+    if (S.cheap) o.c = 1;
+    const p = [S.max_depots, S.budget_chf, S.horizon_years, S.price_discount];
+    if (JSON.stringify(p) !== JSON.stringify(S.defaults.sliders)) o.p = p;
+    const url = new URL(window.location.href);
+    if (Object.keys(o).length) url.searchParams.set('c', btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
+    else url.searchParams.delete('c');
+    try { window.history.replaceState(null, '', url); } catch { /* file:// */ }
+  }
+  /** Apply a shared configuration; returns true if there was one. */
+  function readUrl() {
+    const raw = new URL(window.location.href).searchParams.get('c');
+    if (!raw) return false;
+    try {
+      const o = JSON.parse(decodeURIComponent(escape(atob(raw.replace(/-/g, '+').replace(/_/g, '/')))));
+      const pick = (key, set) => { if (Array.isArray(o[key])) { set.clear(); for (const x of o[key]) set.add(x); } };
+      pick('t', S.types); pick('s', S.segments); pick('k', S.carriers); pick('d', S.districts); pick('j', S.sites);
+      if (Array.isArray(o.u)) S.custom = o.u.map(([lat, lon], i) => ({ id: `custom:${Number(lat).toFixed(5)},${Number(lon).toFixed(5)}`, name: `Your site ${i + 1}`, kind: 'custom', lat: Number(lat), lon: Number(lon) }));
+      if (typeof o.w === 'string' && WINDOWS.includes(o.w)) S.win = o.w;
+      if (Array.isArray(o.z)) { S.eupMin = Number(o.z[0]) || 0; S.eupMax = Number(o.z[1]) || EUP_MAX; }
+      for (const i of o.x || []) if (G.customers[i]) S.excluded.add(G.customers[i].id);
+      for (const i of o.r || []) if (G.customers[i]) S.required.add(G.customers[i].id);
+      S.cheap = !!o.c;
+      if (Array.isArray(o.p) && o.p.length === 4) [S.max_depots, S.budget_chf, S.horizon_years, S.price_discount] = o.p.map(Number);
+      return true;
+    } catch (err) { console.warn('[configurator] shared configuration could not be read', err); return false; }
   }
 
   // ── partners: shippers, customer types, carriers, ranked by the last result ──
@@ -474,11 +722,17 @@ export async function initConfigurator(root) {
 
   // ── boot: the base scenario's optimum is what the page shows first ──
   net.set3d(true);
-  controls(); drawMap(); partners();
+  controls(); drawMap(); partners(); customersPanel();
   html('div', { class: 'empty', text: 'Loading the pre-computed optimum of the base scenario…' }, resultEl);
   try {
     const D = await defaultDesign();
-    adopt(D); setResult(D);
+    adopt(D);
+    if (readUrl() && !(isDefault() && !S.cheap)) {
+      // a shared configuration: show its inputs over the base result and solve it
+      S.result = D; S.resultKey = keyOf({}); S.resultScenario = 'base'; S.show = 'inputs';
+      results(); deliverables();
+      optimise();
+    } else setResult(D);
   } catch (err) {
     clear(resultEl);
     status(`The design API did not answer (${err.message}). You can still set the options and press Optimise.`);

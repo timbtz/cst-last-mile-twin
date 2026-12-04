@@ -132,7 +132,7 @@ def build_stops(I, con: sqlite3.Connection, shippers: list[str], discount: float
         base_sector = sector.get(parts[0], "")
         o = {**SEGMENT_DEFAULTS.get(base_sector, {}), **((overrides or {}).get(parts[0], {}))}
         if "window" in o:
-            w0 = max(o["window"][0], scenario.access_floor(con, s.district))      # district access rules still apply
+            w0 = max(o["window"][0], scenario.access_floor(con, s.district, s.lat, s.lon))   # access rules still apply
             s.window = (w0, max(w0 + 0.25, o["window"][1]))
         if "service_min" in o:
             s.service_min = o["service_min"]

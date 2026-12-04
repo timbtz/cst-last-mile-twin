@@ -227,6 +227,14 @@ TRAFFIC_ALLDAY_KMH = 22.0          # the routing base speed for vans/trucks corr
 
 
 def traffic_kmh(hour: float) -> float:
+    """City speed at a clock hour: from Open Data Zürich hourly traffic counts (calibrated to TomTom) when available,
+    otherwise the TomTom profile."""
+    from cst import opendata
+    measured = opendata.hourly_kmh()
+    if measured:
+        h0 = int(hour) % 24
+        f = hour - int(hour)
+        return measured[h0] + (measured[(h0 + 1) % 24] - measured[h0]) * f
     hs = sorted(TRAFFIC_KMH)
     h = hour % 24
     lo = max(x for x in hs if x <= h)

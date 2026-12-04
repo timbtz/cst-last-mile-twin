@@ -31,7 +31,10 @@ def test_supermarket_defaults_and_access_floor(ctx):
     stops, _ = design.build_stops(I, con, design.default_shippers(con), 0.1)
     sm = [s for s in stops if (s.shipper or "").startswith("retail_zurich:")]
     assert sm and all(s.service_min == 30 for s in sm)
-    assert all(s.window[0] >= 5.0 for s in sm if s.district == "kreis_1")
+    from cst import opendata
+    in_zone = [s for s in sm if opendata.in_pedestrian_zone(s.lat, s.lon)]
+    assert all(s.window[0] >= 5.0 for s in in_zone)                     # official pedestrian zones: 05:00
+    assert all(s.window[0] >= 5.5 for s in sm if s.district == "kreis_4")   # Kreis 4 night-driving ban
     assert any(s.window[0] == 4.0 for s in sm if s.district not in ("kreis_1", "kreis_4"))
 
 

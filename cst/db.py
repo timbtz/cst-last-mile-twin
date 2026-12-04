@@ -11,7 +11,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from cst import assumptions, cases, constraints, equations, retail, scenario
+from cst import assumptions, cases, constraints, equations, opendata, retail, scenario
 from cst.ingest import datapack, mobitool
 from cst.sources import SOURCES
 
@@ -43,7 +43,7 @@ def build(db_path: Path = DB_PATH, raw: Path = RAW) -> Path:
     now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     log = []
 
-    _insert(con, "source", [dict(zip(["id", "title", "publisher", "date", "url", "note"], s)) for s in SOURCES])
+    _insert(con, "source", [dict(zip(["id", "title", "publisher", "date", "url", "note"], s)) for s in SOURCES + opendata.sources()])
 
     sheets = datapack.load_sheets(raw / "cst_datapack")
     s = sheets
@@ -109,6 +109,8 @@ def build(db_path: Path = DB_PATH, raw: Path = RAW) -> Path:
                         table_name="shipper+demand+upstream_flow", rows=sum(int(t["customers"]) for t in info["shippers"].values()),
                         loaded_at=now))
 
+    for f, sha in opendata.file_hashes():
+        log.append(dict(file=f, sha256=sha, table_name="open data (customers, traffic, zones)", rows=0, loaded_at=now))
     _insert(con, "ingest_log", log)
     con.commit()
     con.close()

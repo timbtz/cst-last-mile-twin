@@ -34,7 +34,7 @@ export function createNetMap(city, G, { tipEl, boxEl, graph = null }) {
   const segColor = id => cssVar(segVar(id));
   const depots = [...G.cst_hubs.map(d => ({ ...d, kind: 'cst_hub' })), ...G.candidates];
   const nodeById = new Map([...G.customers, ...depots].map(n => [n.id, n]));
-  const st = { view: {}, time: 6, streetGraph: graph, netAdded: false, hoverEdge: null, three: false, onDepotClick: null, onMapClick: null, markers: [], arrive: null, lastServed: -1 };
+  const st = { view: {}, time: 6, streetGraph: graph, netAdded: false, hoverEdge: null, three: false, onDepotClick: null, onMapClick: null, onCustomerClick: null, markers: [], arrive: null, lastServed: -1 };
 
   // ── feature builders ──
   const custFeatures = () => {
@@ -46,7 +46,7 @@ export function createNetMap(city, G, { tipEl, boxEl, graph = null }) {
       if (!s) continue;
       let op = s.op ?? 0.92;
       if (st.arrive && st.view.clock) { const a = st.arrive.get(c.id); if (a != null && a > st.time) op *= 0.4; }
-      out.push(point(c.lon, c.lat, { id: c.id, color: s.color, op, r: 2.1 + Math.sqrt(c.eup || 0.1) * 0.95, sw: s.stroke ? 1.1 : 0.6, sc: s.stroke || '' }));
+      out.push(point(c.lon, c.lat, { id: c.id, color: s.color, op, r: 2.1 + Math.sqrt(c.eup || 0.1) * 0.95, sw: s.ring ? 2.6 : s.stroke ? 1.1 : 0.6, sc: s.ring || s.stroke || '', x: s.cross ? 1 : 0 }));
     }
     return fc(out);
   };
@@ -169,6 +169,13 @@ export function createNetMap(city, G, { tipEl, boxEl, graph = null }) {
       paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, ['*', 0.45, ['get', 'r']], 11.5, ['get', 'r'], 14, ['*', 1.45, ['get', 'r']]],
         'circle-color': ['get', 'color'], 'circle-opacity': ['get', 'op'], 'circle-stroke-opacity': ['get', 'op'],
         'circle-stroke-color': ['case', ['!=', ['get', 'sc'], ''], ['get', 'sc'], casing], 'circle-stroke-width': ['get', 'sw'] } }, true);
+    // excluded customers: a grey cross (needs the basemap's glyphs; without them the faint dot remains)
+    const font = city.basemaps.font();
+    if (font) {
+      add({ id: `${P}cust-x`, type: 'symbol', source: `${P}cust`, filter: ['==', ['get', 'x'], 1],
+        layout: { 'text-field': '×', 'text-font': font, 'text-size': ['interpolate', ['linear'], ['zoom'], 10, 9, 14, 17], 'text-allow-overlap': true, 'text-ignore-placement': true },
+        paint: { 'text-color': dark ? '#aeb8c2' : '#4b5560', 'text-halo-color': casing, 'text-halo-width': 0.8 } }, true);
+    }
     add({ id: `${P}origins`, type: 'circle', source: `${P}origins`,
       paint: { 'circle-radius': ['get', 'r'], 'circle-color': ['get', 'color'], 'circle-stroke-color': casing, 'circle-stroke-width': 2 } }, true);
     add({ id: `${P}depots-halo`, type: 'circle', source: `${P}depots`, filter: ['==', ['get', 'halo'], 1],
@@ -265,7 +272,9 @@ export function createNetMap(city, G, { tipEl, boxEl, graph = null }) {
 
   map.on('click', e => {
     const hit = map.getLayer(`${P}depots`) ? map.queryRenderedFeatures(e.point, { layers: [`${P}depots`] })[0] : null;
-    if (hit) st.onDepotClick?.(hit.properties.id);
+    if (hit) return st.onDepotClick?.(hit.properties.id);
+    const cust = st.onCustomerClick && map.getLayer(`${P}cust`) ? map.queryRenderedFeatures([[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]], { layers: [`${P}cust`] })[0] : null;
+    if (cust) st.onCustomerClick(cust.properties.id);
     else st.onMapClick?.(e.lngLat);
   });
 
@@ -286,6 +295,7 @@ export function createNetMap(city, G, { tipEl, boxEl, graph = null }) {
     get time() { return st.time; },
     set onDepotClick(fn) { st.onDepotClick = fn; },
     set onMapClick(fn) { st.onMapClick = fn; },
+    set onCustomerClick(fn) { st.onCustomerClick = fn; },
     setStreetGraph(g) { st.streetGraph = g; },
     get three() { return st.three; },
     /** 3D on/off: extruded buildings and depot columns (the caller sets the camera). */
