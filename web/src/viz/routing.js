@@ -16,11 +16,14 @@ const SHIPPER_COLORS = ['--c-pharma', '--road', '--lastmile', '--o-derived', '--
 const colorFor = (T, i) => [T.cst, T.road, T.lastmile, T['o-derived'], T.warn, T.rail][i % 6];
 const cacheKey = req => JSON.stringify(req);
 const routeCache = new Map();
+// Demand case: ?case=<id> (default: the pharma + bakery + produce case). Cases come from GET /api/cases.
+const CASE = new URLSearchParams(location.search).get('case') || 'zurich';
 
 export async function initRouting(root) {
   const canvas = $('canvas.zurich-canvas', root), caption = $('.routing__caption', root), srcTag = $('[data-zurich-source]', root);
   const spec = $('.routing__spec', root);
-  const [scenario, zgeo] = await Promise.all([get('/api/scenario/zurich').catch(() => null), loadGeo('zurich')]);
+  const [scenario, zgeo, cases] = await Promise.all([get(`/api/scenario/${CASE}`).catch(() => null), loadGeo('zurich'),
+    get('/api/cases').catch(() => [])]);
 
   // ------------- data assembly (endpoint > geo file > schematic)
   let customers = [], hub = null, districts = zgeo?.outline || [], lakes = zgeo?.lakes || [], shippers = [];
@@ -118,11 +121,21 @@ export async function initRouting(root) {
     });
   }
   const ctl = html('div', { class: 'controls', style: 'margin-top:12px' }, panel);
-  const fleet = { van35_bev: 6, 'van35_bev:reefer': 3, cargobike_bev: 4 };
+  if (cases.length > 1) {                            // switch demand case (reloads the section's data)
+    const l = html('label', { class: 'toggle', style: 'gap:6px' }, ctl);
+    l.append('case');
+    const sel = html('select', { 'aria-label': 'Demand case', style: 'font:13px var(--mono);padding:4px 6px;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--text)' }, l);
+    for (const c of cases) html('option', { value: c.case_id, text: c.title, selected: c.case_id === CASE }, sel);
+    sel.addEventListener('change', () => {
+      const u = new URL(location.href); u.searchParams.set('case', sel.value); u.hash = 'routing'; location.href = u.toString();
+    });
+  }
+  // Same defaults as the server's pre-computed run (cst/warm.py), so the first solve is instant.
+  const fleet = { van35_bev: 60, 'van35_bev:reefer': 30, cargobike_bev: 40 };
   for (const [k, label] of [['van35_bev', 'e-vans'], ['van35_bev:reefer', 'e-vans 2–8 °C'], ['cargobike_bev', 'cargo bikes']]) {
     const l = html('label', { class: 'toggle', style: 'gap:6px' }, ctl);
     l.append(label);
-    const inp = html('input', { type: 'number', min: 0, max: 30, value: fleet[k], style: 'width:56px;font:13px var(--mono);padding:4px 6px;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--text)', 'aria-label': `${label} in the fleet` }, l);
+    const inp = html('input', { type: 'number', min: 0, max: 99, value: fleet[k], style: 'width:56px;font:13px var(--mono);padding:4px 6px;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--text)', 'aria-label': `${label} in the fleet` }, l);
     inp.addEventListener('change', () => { fleet[k] = Math.max(0, +inp.value || 0); });
   }
   const btn = html('button', { class: 'btn', type: 'button', text: 'Solve tours', disabled: !scenario }, ctl);
@@ -130,7 +143,7 @@ export async function initRouting(root) {
   if (!scenario) html('div', { class: 'empty', text: 'The routing endpoint (POST /api/scenario/zurich/route) is not available yet. The cost model above uses the continuous tour approximation meanwhile.' }, out);
 
   btn.addEventListener('click', async () => {
-    const req = { fleet: { ...fleet }, runtime_s: 15 };
+    const req = { fleet: { ...fleet }, runtime_s: 20 };
     const key = cacheKey(req);
     btn.disabled = true; clear(out);
     const prog = html('div', { class: 'empty' }, out);
@@ -138,7 +151,7 @@ export async function initRouting(root) {
     const timer = setInterval(() => { prog.textContent = `Solving with PyVRP… ${Math.round((performance.now() - started) / 1000)} s (typically 20–30 s)`; }, 250);
     status.textContent = 'solving';
     try {
-      const res = routeCache.get(key) || await post('/api/scenario/zurich/route', req);
+      const res = routeCache.get(key) || await post(`/api/scenario/${CASE}/route`, req);
       routeCache.set(key, res);
       routes = res;
       renderSolution(out, res);
