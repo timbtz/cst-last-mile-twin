@@ -21,6 +21,15 @@ uv run uvicorn cst.api:app --port 8650    # API + site on http://127.0.0.1:8650
 uv run pytest -q                          # backend tests
 ```
 
+### Docker (local only)
+
+```bash
+docker build -t cst-twin .                       # builds data/cst.db and pre-computes the Zurich routes
+docker run --rm -p 8650:8650 cst-twin            # -> http://localhost:8650
+```
+
+The image contains the CST data pack. Keep it on this machine and don't push it to any registry.
+
 ### Data (not in git)
 
 `data/` is gitignored on purpose. The CST data pack may only be used for this hackathon: it must not be published (for example in a public repository) and has to be deleted after the event. Put the files here:
