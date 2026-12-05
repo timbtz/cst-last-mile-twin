@@ -399,7 +399,12 @@ def compare_options(I, con: sqlite3.Connection, case_id: str, *, shippers: list[
     all_ids = [r[0] for r in con.execute("SELECT id FROM shipper WHERE case_id=? ORDER BY id", (case_id,))]
     ship = [s for s in (shippers or all_ids) if s in all_ids] or all_ids
     meta = {r["id"]: dict(r) for r in con.execute(f"SELECT * FROM shipper WHERE id IN ({','.join('?' * len(ship))})", ship)}
-    road_fleet = road_fleet or ROAD_DEFAULT_FLEET
+    road_fleet = dict(road_fleet or ROAD_DEFAULT_FLEET)
+    # Chilled freight needs refrigerated bodies on the road too (today's fresh deliveries use reefer trucks,
+    # +20 % data-pack surcharge). Without them the road baseline would break the cold chain.
+    chilled = any(meta[s]["temp_class"] in routing.CHILLED for s in ship)
+    if chilled:
+        road_fleet.update({f"{v}:reefer": n for v, n in list(road_fleet.items()) if ":" not in v})
     cst_fleet = cst_fleet or cases.default_fleet(case_id)
     speeds = traffic_speeds(hour)
     hw = P["road.speed_linehaul_kmh"]
@@ -474,7 +479,8 @@ def compare_options(I, con: sqlite3.Connection, case_id: str, *, shippers: list[
         "mainhaul_max_vs_bundled_road": (b_cost - chain_excl) / q if q else None,
         "routes": {"road_bundled": res_b.routes, "cst": res_c.routes},
         "consolidation_hub": {"id": consol.id, "name": consol.name, "lat": consol.lat, "lon": consol.lon},
-        "note": ("All options solved by PyVRP on the same customers and time windows. Road: from Härkingen, motorway at "
+        "note": (("Refrigerated variants of the road vehicles were added for the chilled freight. " if chilled else "") +
+                 "All options solved by PyVRP on the same customers and time windows. Road: from Härkingen, motorway at "
                  f"{hw:.0f} km/h beyond {routing.CITY_KM:.0f} km, heavy trucks only from 05:00 where the night ban applies, "
                  "congestion and fuel surcharges. Loading at the consolidation hub is counted in every option."),
     }

@@ -39,11 +39,11 @@ def main() -> None:
 
 def warm_designs() -> None:
     """Default network design (the configurator's first view) and a cheaper-main-haul variant."""
-    for ov in ({}, {"mainhaul.price_chf_eup": 10.0}):
+    for ov, obj in (({}, "profit"), ({"mainhaul.price_chf_eup": 10.0}, "profit"), ({}, "volume")):
         t0 = time.time()
-        r = api.network_design(api.DesignRequest(overrides=ov))
+        r = api.network_design(api.DesignRequest(overrides=ov, objective=obj))
         b = r["best"]
-        print(f"warm: design {ov or 'default'}: depots {[d['name'] for d in b['depots']]}, served {b['served']}, "
+        print(f"warm: design {obj} {ov or 'default'}: depots {[d['name'] for d in b['depots']]}, served {b['served']}, "
               f"profit/day CHF {b['profit_day']:.0f} ({time.time() - t0:.0f} s, cached={r['cached']})")
 
 

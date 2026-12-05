@@ -11,8 +11,7 @@ Location-routing with optional customers ("prize-collecting"):
               (capex x annuity), main haul X per pallet
   * search  - greedy: best single CST city hub, then add the depot (CST hub or warehouse) that raises daily
               profit most, within the capex budget, until nothing improves. Every configuration is one
-              multi-depot PyVRP solve with optional customers (PyVRP drops customers whose revenue does not
-              cover the cost of serving them).
+              routing search with optional customers and hard depot throughput limits.
 Outputs the handbook deliverables: TCO per pallet vs road and X_max, operating concept, revenue, pilot.
 """
 from __future__ import annotations
@@ -37,6 +36,8 @@ KIND_RANK = {"logistics": 0, "warehouse": 1, "industrial": 2, "parking": 3}
 
 DEFAULT_SHIPPERS_CASES = ("zurich", "retail_zurich")
 DEFAULT_FLEET = {"van35_bev": 40, "van35_bev:reefer": 30, "cargobike_bev": 30, "truck18_bev": 40}
+CAPACITY_TOL = 1e-8
+VOLUME_PRIZE_CHF_PER_EUP = 1000.0   # objective 'volume': makes every pallet worth a detour; P&L is still the real one
 # the user's example: supermarkets only 04:00-07:00, 30 min per delivery
 SEGMENT_DEFAULTS = {"retail": {"window": (4.0, 7.0), "service_min": 30.0}}
 
@@ -144,26 +145,114 @@ def build_stops(I, con: sqlite3.Connection, shippers: list[str], discount: float
 
 # ------------------------------------------------------------------ evaluation of one depot configuration
 
+def feeder_sources(cfg: list[dict]) -> dict[str, str]:
+    hubs = [d for d in cfg if d["role"] == "cst_hub"]
+    return {d["id"]: min(hubs, key=lambda h: _km((h["lat"], h["lon"]), (d["lat"], d["lon"])))["id"]
+            for d in cfg if d["role"] == "micro_hub"}
+
+
+def depot_throughput(per: dict, sources: dict[str, str]) -> dict[str, float]:
+    throughput = {depot: volume["eup"] for depot, volume in per.items()}
+    for micro, hub in sources.items():
+        throughput[hub] = throughput.get(hub, 0.0) + throughput.get(micro, 0.0)
+    return throughput
+
+
 def _solve_job(args):
-    depots, stops, fleet_by, runtime_s, seed = args
-    import warnings
-    warnings.filterwarnings("ignore")
-    return routing.solve(depots, stops, [], fleet_by_depot=fleet_by, runtime_s=runtime_s, seed=seed, order_mode="per_stop")
+    cfg, depots, stops, fleet, runtime_s, seed = args
+    capacities = {d["id"]: d["capacity_eup_day"] for d in cfg}
+    sources = feeder_sources(cfg)
+    if not stops:
+        return routing.RoutingResult(True, 0, 0, 0, 0)
+
+    # PyVRP has vehicle loads but no shared daily throughput constraint. A relaxed
+    # route solve can still be used when its throughput fits. Otherwise use its
+    # tours to estimate stop contribution and solve with capacity-bounded allocations.
+    proposal = routing.solve(depots, stops, [], fleet_by_depot={d.id: fleet for d in depots},
+                             runtime_s=runtime_s, seed=seed, order_mode="per_stop")
+    throughput = depot_throughput(routing.per_depot(proposal), sources)
+    if proposal.feasible and all(throughput.get(d, 0.0) <= cap + CAPACITY_TOL for d, cap in capacities.items()):
+        return proposal
+
+    route_rates: dict[tuple[str, str], tuple[float, float]] = {}
+    for route in proposal.routes:
+        cost_per_eup = route["cost_chf"] / (route["eup"] or 1.0)
+        for row in route["schedule"]:
+            key = row["stop"], route["depot_id"]
+            qty, cost = route_rates.get(key, (0.0, 0.0))
+            route_rates[key] = qty + row["eup"], cost + row["eup"] * cost_per_eup
+
+    def contribution(s, depot):
+        qty, cost = route_rates.get((s.id, depot.id), (0.0, 0.0))
+        # Approximate the last-mile cost of stops without a route at this depot.
+        if not qty:
+            km = routing.haversine_km(s, depot) * 1.3
+            cost = min((f.c_h * (s.service_min / 60 + km / f.speed_kmh) + f.c_km * km for f in fleet
+                        if s.temp_class not in routing.CHILLED or f.reefer), default=math.inf)
+        return (s.prize_chf or 0.0) - (cost * s.eup / qty if qty else cost)
+
+    # Mandatory stops reserve their full volume before optional orders compete.
+    # An allocation to a microhub also reserves space at its supplying CST hub.
+    options = {s.id: sorted(((contribution(s, d), d.id) for d in depots), reverse=True) for s in stops}
+    ordered = sorted(stops, key=lambda s: (not s.required, -s.eup if s.required else -options[s.id][0][0] / s.eup))
+    assigned: dict[str, list[routing.Stop]] = {d.id: [] for d in depots}
+    remaining = capacities.copy()
+    for s in ordered:
+        unallocated = s.eup
+        reserved = remaining.copy()
+        for score, depot in options[s.id]:
+            if not s.required and score == -math.inf:
+                break
+            chain = (depot, sources[depot]) if depot in sources else (depot,)
+            qty = min(unallocated, *(reserved[d] for d in chain))
+            if qty <= CAPACITY_TOL and s.eup > 0:
+                continue
+            share = qty / s.eup if s.eup else 1.0
+            assigned[depot].append(dataclasses.replace(s, eup=qty, service_min=s.service_min * share,
+                                                       prize_chf=(s.prize_chf or 0.0) * share,
+                                                       pickup_eup=s.pickup_eup * share))
+            for d in chain:
+                reserved[d] -= qty
+            unallocated -= qty
+            if unallocated <= CAPACITY_TOL:
+                break
+        if s.required and unallocated > CAPACITY_TOL:
+            for group in assigned.values():
+                if group and group[-1].id == s.id:
+                    group.pop()
+        else:
+            remaining = reserved
+    active = [(d, assigned[d.id]) for d in depots if assigned[d.id]]
+    results = [routing.solve(d, group, fleet, runtime_s=runtime_s / len(active), seed=seed, order_mode="per_stop")
+               for d, group in active]
+    routes = [r for res in results for r in res.routes]
+    return routing.RoutingResult(
+        all(res.feasible for res in results), sum(res.cost_chf for res in results),
+        sum(res.distance_km for res in results), sum(res.duration_h for res in results),
+        sum(r["eup"] for r in routes), routes)
 
 
 def evaluate_config(I, P: dict, cfg: list[dict], stops: list[routing.Stop], res: routing.RoutingResult, horizon: float) -> dict:
-    served = {sid for r in res.routes for sid in r["stops"]}
     by_id = {s.id: s for s in stops}
-    revenue = sum(by_id[s].prize_chf or 0 for s in served)
+    delivered: dict[str, float] = {}
+    assignment: dict[str, str] = {}
+    for route in res.routes:
+        for row in route["schedule"]:
+            sid = row["stop"]
+            delivered[sid] = delivered.get(sid, 0.0) + row["eup"]
+            assignment[sid] = route["depot_id"]
+    revenue = sum((by_id[sid].prize_chf or 0.0) * qty / by_id[sid].eup for sid, qty in delivered.items() if qty)
     per = routing.per_depot(res)
-    eup_served = sum(by_id[s].eup for s in served)
+    eup_served = sum(delivered.values())
     level, wi = P["handling.cost_level"], P.get("labour.wage_index", 1.0)
     c_full, c_excl = model.handling_per_step(I, level, True, wi), model.handling_per_step(I, level, False, wi)
     days = P["demand.operating_days_year"]
     a = annuity(P["hub.build.interest_rate"], horizon)
     handling = feeder = rent = capital = 0.0
     truck = I.vehicles["truck18_bev"]
-    hubs = [d for d in cfg if d["role"] == "cst_hub"]
+    sites = {d["id"]: d for d in cfg}
+    sources = feeder_sources(cfg)
+    throughput = depot_throughput(per, sources)
     depots_out = []
     for d in cfg:
         e = per.get(d["id"], {}).get("eup", 0.0)
@@ -171,15 +260,17 @@ def evaluate_config(I, P: dict, cfg: list[dict], stops: list[routing.Stop], res:
         rent += d["rent_chf_year"] / days
         capital += d["capex_chf"] * a / days
         f = 0.0
-        if d["role"] == "micro_hub" and e > 0 and hubs:
-            src = min(hubs, key=lambda h: _km((h["lat"], h["lon"]), (d["lat"], d["lon"])))
+        if d["id"] in sources and e > 0:
+            src = sites[sources[d["id"]]]
             trips = math.ceil(e / (truck["capacity_eup"] * 0.9))
             km = 2 * _km((src["lat"], src["lon"]), (d["lat"], d["lon"])) * 1.3 * trips
             f = km * truck["var_chf_per_km"] + (km / 30.0 + trips * P["route.load_min_per_tour"] * 2 / 60) * truck["fix_chf_per_h"]
             feeder += f
-        depots_out.append({**{k: d[k] for k in ("id", "name", "kind", "lat", "lon", "capex_chf", "location", "area_m2")},
+        handled = throughput.get(d["id"], 0.0)
+        depots_out.append({**{k: d[k] for k in ("id", "name", "kind", "lat", "lon", "capex_chf", "location", "area_m2", "capacity_eup_day")},
                            "rent_chf_day": d["rent_chf_year"] / days, "eup": e, "stops": per.get(d["id"], {}).get("stops", 0),
-                           "over_capacity": e > d["capacity_eup_day"], "feeder_chf_day": f})
+                           "throughput_eup": handled, "over_capacity": handled > d["capacity_eup_day"] + CAPACITY_TOL,
+                           "feeder_chf_day": f})
     mainhaul = P["mainhaul.price_chf_eup"] * eup_served
     costs = {"routing": res.cost_chf, "feeder": feeder, "handling": handling, "depot_rent": rent,
              "depot_capital": capital, "mainhaul": mainhaul}
@@ -188,12 +279,16 @@ def evaluate_config(I, P: dict, cfg: list[dict], stops: list[routing.Stop], res:
     operating_year = (profit_day + capital) * days               # before the capital charge
     payback = capex / operating_year if operating_year > 0 else None
     npv = -capex + operating_year * (1 - (1 + P["hub.build.interest_rate"]) ** -horizon) / P["hub.build.interest_rate"]
-    over = sum(1 for d in depots_out if d["over_capacity"])
-    return {"depots": depots_out, "served": len(served), "unserved": [s.id for s in stops if s.id not in served],
-            "eup_per_day": eup_served, "revenue_day": revenue, "costs_day": costs, "profit_day": profit_day - 1e4 * over,
+    shortfall = sum(max(0.0, s.eup - delivered.get(s.id, 0.0)) for s in stops if s.required)
+    return {"depots": depots_out, "served": len(delivered), "unserved": [s.id for s in stops if s.id not in delivered],
+            "delivered_eup_by_stop": delivered,
+            "eup_per_day": eup_served, "revenue_day": revenue, "costs_day": costs, "profit_day": profit_day,
             "profit_year": profit_day * days, "capex_chf": capex, "payback_years": payback, "npv_chf": npv,
-            "routes": res.routes, "assignment": {sid: r["depot_id"] for r in res.routes for sid in r["stops"]},
-            "feasible": res.feasible and not over, "distance_km": res.distance_km,
+            # the case question for this plan: the highest main-haul price at which it still breaks even
+            "mainhaul_breakeven_per_eup": (P["mainhaul.price_chf_eup"] + profit_day / eup_served) if eup_served else None,
+            "routes": res.routes, "assignment": assignment, "required_eup_shortfall": shortfall,
+            "feasible": res.feasible and shortfall <= CAPACITY_TOL and not any(d["over_capacity"] for d in depots_out),
+            "distance_km": res.distance_km,
             "co2_kg": sum(r["co2_kg"] for r in res.routes)}
 
 
@@ -248,7 +343,10 @@ def ranking(I, P, best: dict, stops: list[routing.Stop], con: sqlite3.Connection
     contrib: dict[str, dict] = {}
     carriers: dict[str, dict] = {}
     for r in best["routes"]:
-        eups = {x["stop"]: x["eup"] for x in r["schedule"]}
+        eups: dict[str, float] = {}
+        for row in r["schedule"]:
+            sid = row["stop"]
+            eups[sid] = eups.get(sid, 0.0) + row["eup"]
         tot = sum(eups.values()) or 1
         n = len(eups) or 1
         cid = r["vehicle_id"].split("|")[0] if "|" in r["vehicle_id"] else "fleet"
@@ -256,7 +354,9 @@ def ranking(I, P, best: dict, stops: list[routing.Stop], con: sqlite3.Connection
         k["routes"] += 1; k["eup"] += tot; k["cost_chf"] += r["cost_chf"]; k["km"] += r["distance_km"]; k["co2_kg"] += r["co2_kg"]
         k["vehicles"].add(r["vehicle_id"].split("|")[-1])
         for sid, e in eups.items():
-            contrib[sid] = {"route_cost": r["cost_chf"] * (0.5 * e / tot + 0.5 / n), "eup": e}
+            stop = contrib.setdefault(sid, {"route_cost": 0.0, "eup": 0.0})
+            stop["route_cost"] += r["cost_chf"] * (0.5 * e / tot + 0.5 / n)
+            stop["eup"] += e
     served = set(contrib)
     names = {r["id"]: r["label"] for r in con.execute("SELECT id, label FROM shipper")}
 
@@ -270,9 +370,10 @@ def ranking(I, P, best: dict, stops: list[routing.Stop], con: sqlite3.Connection
                 x["customers_total"] += 1
                 if s.id in served:
                     x["customers_served"] += 1
-                    x["eup"] += s.eup * share
-                    x["revenue"] += (s.prize_chf or 0) * share
-                    x["cost"] += (contrib[s.id]["route_cost"] + per_eup * s.eup) * share
+                    volume = contrib[s.id]["eup"]
+                    x["eup"] += volume * share
+                    x["revenue"] += (s.prize_chf or 0) * (volume / s.eup if s.eup else 0.0) * share
+                    x["cost"] += (contrib[s.id]["route_cost"] + per_eup * volume) * share
         rows = []
         for x in g.values():
             x["contribution"] = x["revenue"] - x["cost"]
@@ -308,11 +409,15 @@ def ranking(I, P, best: dict, stops: list[routing.Stop], con: sqlite3.Connection
 
 def design(I, con: sqlite3.Connection, *, shippers: list[str] | None = None, vehicles: dict[str, int] | None = None,
            candidate_ids: list[str] | None = None, max_depots: int = 4, budget_chf: float = 3_000_000,
+           exact_depots: int | None = None,
            horizon_years: float = 10, price_discount: float = 0.10, runtime_s: float = 3.0,
            segment_overrides: dict | None = None, seed: int = 1, workers: int | None = None,
            carriers: list[str] | None = None, customer_types: list[str] | None = None,
            include_customers: list[str] | None = None, exclude_customers: list[str] | None = None,
-           require_customers: list[str] | None = None, districts: list[str] | None = None) -> dict:
+           require_customers: list[str] | None = None, districts: list[str] | None = None,
+           objective: str = "profit") -> dict:
+    """objective 'profit': the operator's view (serve only what pays). objective 'volume': CST's view - deliver as many
+    pallets as depot capacity, fleet and time windows allow, and report the true P&L (which may be a loss)."""
     P = I.params
     shippers = shippers or default_shippers(con)
     stops, prices = build_stops(I, con, shippers, price_discount, segment_overrides)
@@ -338,22 +443,28 @@ def design(I, con: sqlite3.Connection, *, shippers: list[str] | None = None, veh
                       "rent_chf_year": 500 * rent_m2, "capacity_eup_day": 500 / P["hub.m2_per_daily_eup"],
                       "role": "micro_hub", "location": "city centre" if centre else "city edge"})
     pool = hubs + micro
-    if candidate_ids:
-        pool = [d for d in pool if d["id"] in candidate_ids or d["role"] == "cst_hub"]
+    if candidate_ids or (exact_depots is not None and candidate_ids is not None):
+        pool = [d for d in pool if d["id"] in candidate_ids or (exact_depots is None and d["role"] == "cst_hub")]
     place = {d["id"]: routing.Place(d["id"], d["name"], d["lat"], d["lon"]) for d in pool}
     # PyVRP weighs a customer's prize against routing cost only; costs paid per pallet outside the tours
     # (3 handling steps + main haul X) are taken off the prize so the solver skips customers that do not pay.
     wi = P.get("labour.wage_index", 1.0)
     per_eup_out = (model.handling_per_step(I, P["handling.cost_level"], True, wi) + P["handling.cst_container_unload_chf"]
                    + model.handling_per_step(I, P["handling.cost_level"], False, wi) + P["mainhaul.price_chf_eup"])
-    solve_stops = [dataclasses.replace(s, prize_chf=max(0.0, (s.prize_chf or 0) - per_eup_out * s.eup)) for s in stops]
+    solve_stops = []
+    for s in stops:
+        contribution = (s.prize_chf or 0.0) - per_eup_out * s.eup
+        if objective == "volume":                      # every pallet is worth serving: large prize per pallet
+            solve_stops.append(dataclasses.replace(s, prize_chf=VOLUME_PRIZE_CHF_PER_EUP * s.eup + max(0.0, contribution)))
+        elif s.required or contribution > 0:
+            solve_stops.append(dataclasses.replace(s, prize_chf=max(0.0, contribution)))
     if not stops:
         raise ValueError("no customers selected")
     by_id = {d["id"]: d for d in pool}
     workers = workers or max(1, min(8, (os.cpu_count() or 2) - 1))
 
     def run(cfgs: list[list[str]], seconds: float | None = None) -> list[dict]:
-        jobs = [([place[i] for i in c], solve_stops, {i: fleet for i in c}, seconds or runtime_s, seed) for c in cfgs]
+        jobs = [([by_id[i] for i in c], [place[i] for i in c], solve_stops, fleet, seconds or runtime_s, seed) for c in cfgs]
         results = None
         if workers > 1 and len(jobs) > 1:
             try:
@@ -365,39 +476,61 @@ def design(I, con: sqlite3.Connection, *, shippers: list[str] | None = None, veh
             results = [_solve_job(j) for j in jobs]
         return [evaluate_config(I, P, [by_id[i] for i in c], stops, r, horizon_years) for c, r in zip(cfgs, results)]
 
+    def score(plan):
+        if objective == "volume":
+            return plan["feasible"], round(plan["eup_per_day"], 3), plan["profit_day"]
+        return plan["feasible"], -plan["required_eup_shortfall"] if not plan["feasible"] else 0.0, plan["profit_day"]
+
+    def fits_budget(ids):
+        cost = sum(by_id[i]["capex_chf"] for i in ids)
+        if exact_depots is None:
+            return cost <= budget_chf
+        remaining = exact_depots - len(ids)
+        other_costs = sorted(d["capex_chf"] for d in pool if d["id"] not in ids)
+        return len(other_costs) >= remaining and cost + sum(other_costs[:remaining]) <= budget_chf
+
     iterations = []
     first = [d["id"] for d in hubs if d.get("stage") == "first_section"] or [d["id"] for d in hubs]
+    first = [i for i in first if i in by_id and fits_budget([i])]
+    if not first:
+        if exact_depots is not None:
+            raise ValueError(f"opening exactly {exact_depots} depots requires an eligible first-section CST hub and enough selected sites within the budget")
+        raise ValueError("the budget cannot open a CST city hub")
     tried = run([[h] for h in first])
-    best_i = max(range(len(tried)), key=lambda j: tried[j]["profit_day"])
+    best_i = max(range(len(tried)), key=lambda j: score(tried[j]))
     current, current_eval = [first[best_i]], tried[best_i]
     baseline = current_eval
     iterations.append({"step": 1, "tried": [{"depots": [first[j]], "profit_day": t["profit_day"], "feasible": t["feasible"]}
                                             for j, t in enumerate(tried)], "chosen": list(current), "profit_day": current_eval["profit_day"]})
-    while len(current) < max_depots:
-        options = [d["id"] for d in pool if d["id"] not in current
-                   and sum(by_id[i]["capex_chf"] for i in current) + d["capex_chf"] <= budget_chf]
-        if not options:
+    while len(current) < (exact_depots if exact_depots is not None else max_depots):
+        cfgs = [current + [d["id"]] for d in pool if d["id"] not in current and fits_budget(current + [d["id"]])]
+        if not cfgs:
             break
-        cfgs = [current + [o] for o in options]
         tried = run(cfgs)
-        j = max(range(len(tried)), key=lambda k: tried[k]["profit_day"])
+        j = max(range(len(tried)), key=lambda k: score(tried[k]))
+        improve = exact_depots is not None or score(tried[j]) > score(current_eval) or not current_eval["feasible"]
         iterations.append({"step": len(iterations) + 1,
                            "tried": [{"depots": c, "profit_day": t["profit_day"], "feasible": t["feasible"]} for c, t in zip(cfgs, tried)],
-                           "chosen": cfgs[j] if tried[j]["profit_day"] > current_eval["profit_day"] else list(current),
-                           "profit_day": max(tried[j]["profit_day"], current_eval["profit_day"])})
-        if tried[j]["profit_day"] <= current_eval["profit_day"]:
+                           "chosen": cfgs[j] if improve else list(current),
+                           "profit_day": tried[j]["profit_day"] if improve else current_eval["profit_day"]})
+        if not improve:
             break
         current, current_eval = cfgs[j], tried[j]
 
     # final polish of the chosen configuration with more solver time
+    if exact_depots is not None and len(current) != exact_depots:
+        raise ValueError(f"no configuration found with exactly {exact_depots} depots within the budget")
     final = run([current], seconds=max(8.0, runtime_s * 4))
-    best = final[0] if final[0]["profit_day"] >= current_eval["profit_day"] else current_eval
+    best = max((final[0], current_eval), key=score)
+    if not best["feasible"]:
+        raise ValueError("no feasible routing plan found within the depot capacities and required deliveries")
     return {"shippers": shippers, "segments": _segments_summary(con, shippers, stops, prices, price_discount),
-            "iterations": iterations, "best": best, "baseline": {**baseline, "label": f"{by_id[iterations[0]['chosen'][0]]['name']} only"},
-            "deliverables": deliverables(I, P, con, shippers, best, baseline, stops),
+            "iterations": iterations, "best": best,
+            "baseline": {**baseline, "label": f"{by_id[iterations[0]['chosen'][0]]['name']} only"} if baseline["feasible"] else None,
+            "deliverables": deliverables(I, P, best, price_discount),
             "ranking": ranking(I, P, best, stops, con),
             "carriers": [{**c, "selected": c["id"] in (carriers or [])} for c in assumptions.CARRIERS],
-            "params": {"max_depots": max_depots, "budget_chf": budget_chf, "horizon_years": horizon_years,
+            "params": {"objective": objective, "max_depots": max_depots, "exact_depots": exact_depots, "budget_chf": budget_chf, "horizon_years": horizon_years,
                        "price_discount": price_discount, "runtime_s": runtime_s, "vehicles": vehicles,
                        "carriers": carriers, "customer_types": customer_types,
                        "include_customers": len(include_customers or []), "exclude_customers": len(exclude_customers or []),
@@ -426,13 +559,11 @@ def _segments_summary(con, shippers, stops, prices, discount) -> list[dict]:
 
 # ------------------------------------------------------------------ handbook deliverables
 
-def deliverables(I, P, con, shippers, best, baseline, stops) -> dict:
+def deliverables(I, P, best, price_discount) -> dict:
     q = best["eup_per_day"] or 1
     costs = best["costs_day"]
     chain_excl = sum(v for k, v in costs.items() if k != "mainhaul")
-    by_id = {s.id: s for s in stops}
-    served = [by_id[s] for s in by_id if s not in set(best["unserved"])]
-    today = sum((s.prize_chf or 0) for s in served) / (1 - P.get("design.price_discount", 0.10) or 1)
+    today = best["revenue_day"] / (1 - price_discount)
     # 1. cost comparison (TCO per pallet) + max main haul + lead time
     ev = model.evaluate(I)
     tco = {"road_today_per_eup": today / q, "hub_chain_excl_mainhaul_per_eup": chain_excl / q,

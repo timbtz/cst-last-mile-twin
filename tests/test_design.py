@@ -1,7 +1,7 @@
 """Network design: prize-collecting multi-depot routing inside a greedy depot search."""
 import pytest
 
-from cst import db, design, model
+from cst import db, design, model, routing
 
 
 @pytest.fixture(scope="module")
@@ -18,6 +18,32 @@ def test_design_accounting_and_deliverables(ctx):
     assert b["served"] + len(b["unserved"]) > 0 and b["depots"]
     assert set(r["deliverables"]) == {"tco", "operations", "revenue", "pilot"}
     assert r["iterations"][0]["step"] == 1 and len(r["iterations"][0]["tried"]) >= 1
+
+
+def test_depot_capacity_and_partial_delivery_accounting(ctx):
+    I, _ = ctx
+    site = {"id": "hub", "name": "Hub", "kind": "cst_hub", "role": "cst_hub",
+            "lat": 47.39, "lon": 8.51, "area_m2": 25, "capacity_eup_day": 10,
+            "capex_chf": 0, "rent_chf_year": 0, "location": "city centre"}
+    depot = routing.Place("hub", "Hub", site["lat"], site["lon"])
+    stops = [
+        routing.Stop("must", "Required stop", 47.391, 8.51, eup=6, prize_chf=600, required=True),
+        routing.Stop("optional", "Optional stop", 47.392, 8.51, eup=8, prize_chf=800, required=False),
+    ]
+    fleet = [routing.FleetType("truck", "Truck", 3, 10, 5_000, 1, 10, 30)]
+    res = design._solve_job(([site], [depot], stops, fleet, 0.4, 1))
+    plan = design.evaluate_config(I, I.params, [site], stops, res, 10)
+    assert plan["feasible"]
+    assert plan["delivered_eup_by_stop"] == pytest.approx({"must": 6, "optional": 4})
+    assert plan["depots"][0]["throughput_eup"] == pytest.approx(10)
+    assert plan["eup_per_day"] == pytest.approx(sum(r["eup"] for r in plan["routes"]))
+    assert plan["revenue_day"] == pytest.approx(1_000)
+    assert plan["costs_day"]["mainhaul"] == pytest.approx(10 * I.params["mainhaul.price_chf_eup"])
+
+
+def test_feeder_volume_uses_city_hub_capacity():
+    per = {"city": {"eup": 6}, "micro": {"eup": 4}}
+    assert design.depot_throughput(per, {"micro": "city"}) == {"city": 10, "micro": 4}
 
 
 def test_custom_site_becomes_a_candidate(ctx):
@@ -66,3 +92,19 @@ def test_design_api_rejects_empty_selection():
     from cst.api import app
     r = TestClient(app).post("/api/design", json={"shippers": ["B1"], "include_customers": ["nope"], "runtime_s": 1})
     assert r.status_code == 422
+
+
+def test_volume_objective_serves_more_and_reports_breakeven(ctx):
+    I, con = ctx
+    ship = ["B1", "retail_zurich:LIDL"]
+    prof = design.design(I, con, shippers=ship, max_depots=1, runtime_s=1.0, workers=1)
+    vol = design.design(I, con, shippers=ship, max_depots=1, runtime_s=1.0, workers=1, objective="volume")
+    assert vol["best"]["eup_per_day"] >= prof["best"]["eup_per_day"]
+    b = vol["best"]
+    assert b["mainhaul_breakeven_per_eup"] == pytest.approx(I.params["mainhaul.price_chf_eup"] + b["profit_day"] / b["eup_per_day"])
+
+
+def test_exact_depots_opens_that_many(ctx):
+    I, con = ctx
+    r = design.design(I, con, shippers=["V1"], exact_depots=2, max_depots=2, runtime_s=1.0, workers=1)
+    assert len(r["best"]["depots"]) == 2

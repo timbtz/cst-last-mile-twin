@@ -106,7 +106,7 @@ export async function initSystem(root) {
     const opened = new Set(best.depots.map(d => d.id));
     return {
       cust: c => (unserved.has(c.id) || !best.assignment?.[c.id] ? { color: tokens().faint, op: 0.55 } : { color: col(best.assignment[c.id]) }),
-      custNote: c => (best.assignment?.[c.id] ? `served from ${depotName(best.assignment[c.id])}` : 'not served in this plan'),
+      custNote: c => (best.assignment?.[c.id] ? `${fmt(best.delivered_eup_by_stop?.[c.id] ?? c.eup, 2)} pallets delivered of ${fmt(c.eup, 2)}` : 'No delivery in this plan'),
       depot: d => (opened.has(d.id) ? { fill: col(d.id), stroke: '#ffffff', halo: true } : { ...depotBase(d), op: 0.3 }),
       depotNote: d => (opened.has(d.id) ? 'opened by the solver' : 'not opened'),
       routes: D.trips ? { trips: D.trips, color: t => col(t.route.depot_id), op: routesOp } : null,
@@ -321,19 +321,20 @@ export async function initSystem(root) {
         title(`Location search · round ${it.step} of ${its.length}`, [['live', 'PyVRP in the loop']]);
         const ctl = html('div', { class: 'controls pp-ctl' }, panel);
         its.forEach((x, i) => html('button', { class: 'btn btn--ghost btn--sm', type: 'button', 'aria-pressed': String(i === k), text: `Round ${x.step}`, onclick: () => { clearTimeout(timer); k = i; draw(); } }, ctl));
-        const sorted = [...it.tried].sort((a, b) => b.profit_day - a.profit_day), max = Math.max(1, ...sorted.map(t => Math.abs(t.profit_day)));
+        const sorted = [...it.tried].sort((a, b) => Number(b.feasible) - Number(a.feasible) || b.profit_day - a.profit_day);
+        const max = Math.max(1, ...sorted.filter(t => t.feasible).map(t => Math.abs(t.profit_day)));
         const chosenKey = [...it.chosen].sort().join('|');
         const wrap = html('div', { class: 'pp-scroll pp-scroll--short' }, panel);
         for (const t of sorted) {
           const isChosen = [...t.depots].sort().join('|') === chosenKey;
           const added = t.depots.filter(id => !prev.has(id)).map(depotName).join(' + ') || t.depots.map(depotName).join(' + ');
           html('div', { class: `pp-row pp-row--try${isChosen ? ' is-chosen' : ''}`, html: `<span>${k > 0 ? '+ ' : ''}${esc(added)}</span>
-            <div class="pp-bar"><span style="width:${Math.abs(t.profit_day) / max * 100}%;background:var(${t.profit_day >= 0 ? '--accent' : '--road'})"></span></div>
-            <span class="num">${chf(t.profit_day, 0)}${isChosen ? ' ✓' : ''}</span>` }, wrap);
+            <div class="pp-bar"><span style="width:${t.feasible ? Math.abs(t.profit_day) / max * 100 : 0}%;background:var(${t.profit_day >= 0 ? '--accent' : '--road'})"></span></div>
+            <span class="num">${t.feasible ? chf(t.profit_day, 0) + (isChosen ? ' ✓' : '') : 'Infeasible'}</span>` }, wrap);
         }
         profitChart(its, k);
         tex('J^{(n+1)} = J^{(n)} \\cup \\Big\\{ \\arg\\max_{j \\notin J^{(n)}}\\ \\Pi^{\\,PyVRP}\\big(J^{(n)} \\cup \\{j\\}\\big) \\Big\\}');
-        note(`Each row is one full routing run: PyVRP plans the tours for that set of depots and may skip customers that cost more than they pay. Bars: profit per day${sorted.some(t => t.profit_day < 0) ? ' (orange = loss)' : ''}. The search keeps the set of round ${its[bestIt]?.step}.`);
+        note(`Each row evaluates one depot setup. The solver chooses deliveries based on revenue, costs and available capacity. The bars show daily profit for feasible plans. The search keeps the set from round ${its[bestIt]?.step}.`);
         if (!reduced() && its.length > 1) timer = setTimeout(() => { k = (k + 1) % its.length; draw(); }, 4200);
       };
       draw();
@@ -363,7 +364,7 @@ export async function initSystem(root) {
       const big = html('div', { class: 'pp-kpis' }, panel);
       big.innerHTML = [
         ['Warehouses opened', fmt(best.depots.length), best.depots.map(x => x.name.replace('Hub Zürich ', '')).join(', ')],
-        ['Customers served', `${fmt(best.served)} / ${fmt(best.served + (best.unserved?.length || 0))}`, `${fmt(best.eup_per_day, 0)} pallets a day`],
+        ['Stops with deliveries', `${fmt(best.served)} / ${fmt(best.served + (best.unserved?.length || 0))}`, `${fmt(best.eup_per_day, 0)} pallets delivered per day`],
         ['Revenue per day', chf(best.revenue_day, 0), `${fmt(best.routes.length)} tours, ${fmt(best.distance_km, 0)} km`],
         ['Profit per year', money(best.profit_year), base ? `${d >= 0 ? '+' : '−'}${money(Math.abs(d)).replace('CHF ', 'CHF ')} vs ${base.label}` : ''],
         ['Investment', money(best.capex_chf), best.payback_years != null ? `payback ${fmt(best.payback_years, 1)} years` : 'no payback at these inputs'],
@@ -378,9 +379,10 @@ export async function initSystem(root) {
     const W = 600, Hh = 104, pad = { l: 8, r: 8, t: 16, b: 22 };
     // best configuration found for each number of warehouses (a round tries sets of one size)
     const byN = new Map();
-    for (const it of its) for (const t of it.tried) if (!byN.has(t.depots.length) || byN.get(t.depots.length) < t.profit_day) byN.set(t.depots.length, t.profit_day);
-    const pts = [...byN.entries()].sort((a, b) => a[0] - b[0]);
+    for (const it of its) for (const t of it.tried) if (t.feasible && (!byN.has(t.depots.length) || byN.get(t.depots.length) < t.profit_day)) byN.set(t.depots.length, t.profit_day);
     const bestN = D.design.best.depots.length, kN = its[k]?.tried[0]?.depots.length;
+    byN.set(bestN, Math.max(byN.get(bestN) ?? -Infinity, D.design.best.profit_day));
+    const pts = [...byN.entries()].sort((a, b) => a[0] - b[0]);
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
     const x0 = Math.min(...xs) - 0.5, x1 = Math.max(...xs) + 0.5, y0 = Math.min(0, ...ys), y1 = Math.max(0, ...ys);
     const X = v => pad.l + (v - x0) / (x1 - x0 || 1) * (W - pad.l - pad.r), Y = v => pad.t + (1 - (v - y0) / (y1 - y0 || 1)) * (Hh - pad.t - pad.b);

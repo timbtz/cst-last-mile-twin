@@ -243,3 +243,5 @@ button.vcard[aria-pressed="true"] { background: var(--accent-soft); border-color
   .cfg-filter__l { padding-top: 2px; }
   .cfg-cust { padding: 12px; }
 }
+
+.cfg-check--inline { grid-template-columns: 16px minmax(0, 1fr); border-bottom: 0; padding-top: 0; }

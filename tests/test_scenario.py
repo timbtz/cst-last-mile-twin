@@ -102,3 +102,10 @@ def test_bundling_steps(con):
     first = r["steps"][0]
     assert first["cost_per_eup_separate"] == pytest.approx(first["cost_per_eup_bundled"])   # one shipper: nothing to bundle
     assert all(s["eup_per_day"] > 0 for s in r["steps"])
+
+
+def test_road_baseline_gets_reefers_for_chilled_freight(con):
+    I = model.load_inputs(con)
+    r = scenario.compare_options(I, con, "zurich", shippers=["F1"], runtime_s=1.0)
+    assert any(":reefer" in v for v in r["road_fleet"])
+    assert r["options"][0]["feasible"]

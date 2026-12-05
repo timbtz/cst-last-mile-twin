@@ -36,6 +36,8 @@ DATA_TABLES = ["parameter", "vehicle_type", "surcharge", "hub_rent", "hub_refere
 
 
 _data_version: str = ""
+# Bump when model logic changes in a way that alters solve results, so cached runs are recomputed.
+MODEL_VERSION = "2026-12-05.3 capacity, delivered volume, objective"
 
 
 _local = threading.local()
@@ -67,7 +69,7 @@ def _boot() -> None:
     # fingerprint of every ingested file (data pack, geodata, case files): part of every cache key,
     # so a changed case file or assumption never serves a stale solve
     rows = _con.execute("SELECT file, sha256 FROM ingest_log ORDER BY file, table_name").fetchall()
-    _data_version = hashlib.sha256(json.dumps([tuple(r) for r in rows]).encode()).hexdigest()[:12]
+    _data_version = hashlib.sha256(json.dumps([MODEL_VERSION, [tuple(r) for r in rows]]).encode()).hexdigest()[:12]
 
 
 class EvalRequest(BaseModel):
@@ -528,6 +530,8 @@ class DesignRequest(BaseModel):
     vehicles: dict[str, int] | None = None
     candidate_ids: list[str] | None = None
     max_depots: int = Field(4, ge=1, le=8)
+    exact_depots: int | None = Field(None, ge=1, le=8)
+    objective: str = Field("profit", pattern="^(profit|volume)$")   # operator (profit) vs CST (volume) perspective
     budget_chf: float = Field(3_000_000, ge=0)
     horizon_years: float = Field(10, ge=1, le=40)
     price_discount: float = Field(0.10, ge=0, le=0.5)
@@ -549,7 +553,12 @@ def network_design(req: DesignRequest):
     for vid in (req.vehicles or {}):
         if vid.partition(":")[0] not in I.vehicles:
             raise HTTPException(422, f"unknown vehicle {vid}")
-    key = hashlib.sha256(json.dumps([req.model_dump(), sorted(I.params.items()), _data_version], sort_keys=True,
+    request_data = req.model_dump()
+    if req.exact_depots is None:
+        request_data.pop("exact_depots")
+    if req.objective == "profit":
+        request_data.pop("objective")                      # keeps the pre-computed default's cache key
+    key = hashlib.sha256(json.dumps(["capacity-and-delivered-volume-v1", request_data, sorted(I.params.items()), _data_version], sort_keys=True,
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"design_{key}.json"
     if cache.exists():
@@ -570,11 +579,11 @@ def network_design(req: DesignRequest):
 
 def _design_call(I, con, req: "DesignRequest") -> dict:
     return design.design(I, con, shippers=req.shippers, vehicles=req.vehicles, candidate_ids=req.candidate_ids,
-                        max_depots=req.max_depots, budget_chf=req.budget_chf, horizon_years=req.horizon_years,
+                        max_depots=req.max_depots, exact_depots=req.exact_depots, budget_chf=req.budget_chf, horizon_years=req.horizon_years,
                         price_discount=req.price_discount, runtime_s=req.runtime_s, segment_overrides=req.segment_overrides,
                         carriers=req.carriers, customer_types=req.customer_types,
                         include_customers=req.include_customers, exclude_customers=req.exclude_customers,
-                        require_customers=req.require_customers, districts=req.districts)
+                        require_customers=req.require_customers, districts=req.districts, objective=req.objective)
 
 
 @app.post("/api/rebuild")
