@@ -1,0 +1,786 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>CST Last Mile Twin</title>
+  <meta name="description" content="A live cost model and digital twin for the CST case at START Hack Zürich 2026: does the hub chain beat the direct truck per pallet, and what may the main haul cost?">
+  <meta name="theme-color" content="#0a0f15" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f5f1" media="(prefers-color-scheme: light)">
+  <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <!-- MapLibre GL JS (BSD-3-Clause), pinned, no API key -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="assets/css/base.css">
+  <link rel="stylesheet" href="assets/css/sections.css">
+  <link rel="stylesheet" href="assets/css/story.css">
+  <link rel="stylesheet" href="assets/css/system.css">
+  <script type="module" src="src/main.js"></script>
+</head>
+<body>
+
+<nav class="nav" aria-label="Sections">
+  <a class="nav__brand" href="index.html" title="Back to the pitch">← Pitch</a><a class="nav__brand" href="#top"><span class="nav__logo" aria-hidden="true"></span>CST&nbsp;Last&nbsp;Mile&nbsp;Twin</a>
+  <div class="nav__links"><a href="#city-demand">Demand</a><a href="#canton-dispatch" data-dispatch-nav>Routing</a><a href="#system">City pilot</a><a href="#economics">Costs</a><a href="#trial">Field trial</a></div>
+  <button class="btn btn--ghost btn--sm nav__theme" type="button" id="theme-toggle">Theme: auto</button>
+  <div class="nav__progress" aria-hidden="true"><span></span></div>
+</nav>
+
+<main>
+
+<!-- ───────────── 01 · Hero: the Zürich last mile ───────────── -->
+<header class="hero" id="top">
+  <div class="wrap hero__grid">
+    <div class="hero__text">
+      <p class="kicker">Cargo sous terrain · Zürich</p>
+      <h1 class="display">One warehouse.<br><span class="accent">Four regions.</span></h1>
+      <p class="lead">Pallets arrive underground from Härkingen. Which deliveries can reach customers on time?</p>
+<p class="hero__cta"><a class="btn" href="#city-demand">Explore the model ↓</a> <a id="hero-route-link" class="btn btn--ghost" href="#canton-dispatch">Route the four clusters</a></p>
+      <details class="pitch-inspect"><summary>Handbook checklist</summary>
+        <ul>
+          <li><a href="#system">Scenario, freight units and operating constraints</a></li>
+          <li><a href="#evidence">CST data, public research and demand assumptions</a></li>
+          <li><a href="#city-demand">City freight, one arrival station and unused capacity</a></li>
+          <li><a href="#economics">Cost, transit time, break-even and maximum main-haul fee</a></li>
+          <li><a href="#day">Bundling, vehicles, tours and shifts</a></li>
+          <li><a href="#market">Willingness to pay, other income and public benefit</a></li>
+          <li><a href="#trial">Pilot location, partners, budget and success criteria</a></li>
+          <li><a href="#configurator">Jury price change, city versus edge and site selection</a></li>
+        </ul>
+      </details>
+
+    </div>
+
+    <figure class="panel hero-demand" aria-labelledby="hero-demand-title">
+      <figcaption id="hero-demand-title">Canton Zürich · daily pallet demand</figcaption>
+      <dl class="hero__kpis">
+        <div class="is-key"><dt>Potential pallets/day</dt><dd id="hero-potential">…</dd></div>
+        <div><dt>Scheduled on the train/day</dt><dd id="hero-scheduled">…</dd></div>
+      </dl>
+      <svg id="hero-demand-map" viewBox="0 0 520 300" width="100%" role="img" aria-label="Demand locations and the selected warehouse"></svg>
+      <p id="hero-demand-caption" class="note"></p>
+    </figure>
+  </div>
+</header>
+
+<section class="section section--alt" id="city-demand">
+  <div class="wrap">
+    <p class="kicker">Demand</p>
+    <h2 class="h2">Where do the pallets go?</h2>
+    <p class="sub">Choose a market and a customer sector. The map shows the freight assigned to each delivery area.</p>
+    <div class="warehouse-controls">
+      <label>Demand to test<select id="city-basis"><option value="canton">Canton Zürich · four clusters</option><option value="market">City stress test · 80,000 pallets/day</option><option value="mapped">Mapped prospects only</option></select></label>
+      <label data-city-only>Customer segment<select id="city-segment"><option value="all">All sectors</option><option value="food">All food &amp; beverages</option></select></label>
+      <label data-city-only><span><input type="checkbox" id="city-airport"> Include airport catering in Kloten</span></label>
+    </div>
+    <div id="canton-panel">
+      <div class="warehouse-controls">
+        <label>Canton demand<select id="canton-scenario"><option value="0">Low · 25,000 pallets/day</option><option value="1" selected>Base · 35,000 pallets/day</option><option value="2">High · 45,000 pallets/day</option></select></label>
+        <label>Sector<select id="canton-sector"><option value="all">All sectors</option><option value="without-build">All except construction</option><option value="food">All food &amp; catering</option></select></label>
+      </div>
+      <p id="canton-total"></p>
+      <div class="city-layout"><figure><figcaption>One Zürich warehouse and four regional delivery points</figcaption>
+        <svg id="canton-map" viewBox="0 0 520 300" width="100%" role="img" aria-label="Four demand clusters and the single Zürich warehouse"></svg></figure>
+        <div><h3 class="h3">Receiving windows</h3><div id="canton-windows"></div></div></div>
+      <details class="pitch-inspect"><summary>Sector assumptions, windows and regional allocation</summary><div id="canton-clusters"></div><div id="canton-assumptions"></div>
+      <p>Volumes are team estimates for weekday B2B pallet deliveries. The food allowance is treated as retail-only in this scenario. Counting meals eaten away from home in that allowance would overlap with catering. Regional shares, windows and stop times are assumptions. Swiss Post parcels and letters, loose bulk and oversized loads are outside the estimate. The scenario has no booked outbound loads.</p></details>
+    </div>
+    <p data-city-only id="city-market-summary"></p>
+    <div data-city-only class="city-layout">
+      <figure><figcaption>One train arrival and its city collection and delivery points</figcaption><svg id="city-flow-map" viewBox="0 0 500 440" role="img" aria-label="Map of Zürich customer locations and the selected arrival station"></svg>
+      <p class="note">Diamond = city station · blue = delivery · orange = collection. Lines show local connections. The 50 km reference main haul continues west to Härkingen.</p></figure>
+      <div><h3 id="city-profile-title" class="h3">Customer profiles</h3><div id="city-profile"></div><button type="button" id="city-next" class="btn btn--sm">Next segment →</button><p id="city-location"></p>
+      <details class="pitch-inspect"><summary>Compare the arrival sites</summary><p>Choose one first-section site by the lowest estimated vehicle-km for mapped demand. Each round trip uses straight-line distance × 1.3 and the assumed vehicle load. Restaurant and shop drops use individual return trips. Daily averages allow shipments to be batched across days.</p><div id="city-ranking"></div></details></div>
+    </div>
+    <details data-city-only class="pitch-inspect"><summary>Prospects, volume estimates and sources</summary><div id="city-lanes"></div></details>
+    <div class="demo-chapter"><p class="kicker">Capacity</p><h2 class="h2">When is the train idle?</h2>
+    <div class="warehouse-controls">      <label>Share won <output id="city-share-value">100%</output><input id="city-share" class="slider" type="range" min="0" max="100" value="100"></label>
+      <label>Train operating hours/day<input id="city-hours" type="number" min="1" max="24" step="any" value="16" required></label>
+    </div>
+    <details class="pitch-inspect"><summary>Change warehouse size and dock capacity</summary>
+    <div class="warehouse-controls"><label>Warehouse sizing<select id="city-size"><option value="auto">Size to demand</option><option value="fixed">Set available floor area</option></select></label>
+      <label id="city-area-field" hidden>Available floor area · m²<input id="city-area" type="number" min="1" max="1000000" value="2500" required></label>
+      <label>Dock productivity · pallets/hour per bay<input id="city-bay-rate" type="number" min="1" max="200" value="20" required></label>
+      <label>m² per daily pallet<input id="city-density" type="number" min="0.1" max="20" step="any" value="2.5" required></label>
+    </div>
+    </details>
+    <details class="pitch-inspect"><summary>Required warehouse floor and loading bays</summary><div id="city-sizing"></div><p id="city-sizing-method"></p><p>Plan for dry and chilled staging, a clean hospital handover and a segregated cardboard loading zone. The area estimate is a screening calculation for a single building.</p></details><figure><figcaption>Train loads at the warehouse · pallets per hour</figcaption><div id="city-wave"></div></figure>
+    <div id="city-load" aria-live="polite"></div>
+    </div>
+    <div id="canton-dispatch" class="demo-chapter"><p class="kicker">Live search · PyVRP</p><h2 class="h2">Route the freight.</h2>
+    <p>Watch a feasible truck tour emerge as the solver tests the four regions.</p>
+    <button type="button" class="btn" id="canton-run">Route the four clusters</button><div id="canton-result" role="status"></div><figure id="dispatch-preview" hidden><svg id="dispatch-map" width="100%" viewBox="0 0 520 300" role="img" aria-label="A feasible truck route found by PyVRP"></svg><figcaption id="dispatch-caption"></figcaption></figure></div>
+    <details class="pitch-inspect"><summary>Train, warehouse and city stress-test assumptions</summary>
+    <p>Zürich reports 58% inbound and 42% outbound freight by weight. Food is 64% inbound and waste is 73% outbound. We use the overall weight split as a proxy for pallet movements. The 80,000 total is a team assumption. At 0.5 t/pallet and 300 operating days it implies 12 million tonnes/year. The city's study includes bulk materials and provides no verified pallet count. <a href="https://www.stadt-zuerich.ch/content/dam/web/de/aktuell/publikationen/2023/urbane-logistik/konzept-urbane-logistik.pdf#page=14">City freight concept, §4.2</a></p>
+    <p>The case data pack specifies 1,800 Europallets per hour per direction and 60,000 per day combined. The reference warehouse assumes 2,500 m² at 2.5 m² per daily pallet. Raising its handling limit tests a larger fit-out at the same location. The CST construction reference gives 25,940 m² gross floor area for a city hub, including 10,300 m² of complementary use. It gives no rated pallets/hour for that building. Our floor factor is a fit-out assumption. The profile model assumes sufficient fleet and staff, 15 minutes for transfer and up to two hours of staging. Bay productivity and working area are team assumptions. Coop’s operating precedent uses three daily trains and local road vehicles for over 70 Zürich outlets. <a href="https://www.coop.ch/de/unternehmen/medien/medienmitteilungen/2025/coop-beliefert-zuerich-neu-per-gueterzug-und-reduziert-jaehrlich-58000-lastwagenfahrten.html">Coop Hardfeld operation</a>.</p>
+    </details>
+  </div>
+</section>
+
+<!-- ───────────── 02 · Our system, step by step (scrollytelling on the real map) ───────────── -->
+<section class="section" id="system">
+  <div class="wrap">
+    <p class="kicker"><b>02</b> — Our system, step by step</p>
+    <h2 class="h2 reveal">Who needs a delivery, and what makes a tour feasible?</h2>
+    <p class="sub">Zoom into the Zürich city pilot. Each stop is an individual receiver. Scroll to inspect its customers, vehicles and operating rules.</p>
+  </div>
+
+  <div class="scrolly wrap" id="system-scrolly">
+    <div class="scrolly__stage">
+      <div class="stage">
+        <div class="stage__mapbox">
+          <div class="sysmap" id="system-map" role="application" aria-label="Real map of Zürich with the model's suppliers, customers, connections, depots and tours"></div>
+          <div class="legend stage__legend" id="system-legend"></div>
+          <div class="tooltip" id="system-tip" hidden></div>
+          <div class="map-credit" id="system-attr"></div>
+        </div>
+        <div class="stage__panel" id="system-panel" aria-live="polite">
+<div class="empty">Loading the model graph…</div></div>
+      </div>
+    </div>
+
+    <div class="scrolly__steps">
+      <article class="step" data-step="suppliers">
+<p class="step__num">The system</p>
+<h3>Two chains start in Härkingen</h3>
+<p>We compare the same delivery from consolidation onward. The road model uses <b data-pitch="km">…</b> km to represent the Härkingen–Zürich corridor. CST’s reference is roughly 50 km.</p></article>
+      <article class="step" data-step="customers">
+<p class="step__num">Demand</p>
+<h3>Which customers can share a tour?</h3>
+<p>Bakeries and produce wholesalers reach nearby shops and restaurants. Pharmacies add small, time-sensitive drops. Grocery stores bring larger loads and long unloading times.</p>
+<p>Inspect a segment or an address on the map.</p></article>
+      <article class="step" data-step="constraints">
+<p class="step__num">Operating rules</p>
+<h3>Can this vehicle make the window?</h3>
+<p>Check capacity, payload, temperature, local access and shift length. A refrigerated van can combine compatible chilled and ambient freight.</p>
+<p>One CST container holds one Europallet or two roll containers. Unloading costs <b data-pitch="unload">…</b> per pallet under our assumption.</p></article>
+<details class="pitch-inspect"><summary>Inspect the full graph and a reference search</summary>
+<article class="step" data-step="edges">
+
+        <h3>Edges: the road network</h3>
+        <p>Nodes are connected through the street network. The model keeps <b data-n="edges">…</b> candidate connections: each node to its nearest neighbours and to the depots.</p>
+        <p>Every edge has a distance and a drive time per vehicle profile: vans on roads, cargo bikes on the cycle network. Hover a connection to see both.</p>
+      </article>
+<article class="step" data-step="depots">
+
+        <h3>Candidate depots: where a warehouse could stand</h3>
+        <p><b data-n="hubs">…</b> CST city hubs and <b data-n="candidates">…</b> candidate warehouses and micro-hubs taken from OpenStreetMap: warehouses, logistics yards, industrial sites.</p>
+        <p>Each site has an investment, a yearly rent and a daily capacity. Whether a site is opened is a decision the solver takes, not an input.</p>
+      </article>
+<article class="step" data-step="vehicles">
+
+        <h3>Vehicles: what may drive the edges</h3>
+        <p><b data-n="vehicles">…</b> vehicle types, each with a capacity, a payload, a city speed, a cost per kilometre and per hour, and CO₂e per kilometre.</p>
+        <p>Not every vehicle may serve every segment: chilled goods need a cooled body, and a cargo bike carries one roll container.</p>
+      </article>
+<article class="step" data-step="objective">
+
+        <h3>The objective: profit</h3>
+        <p>The solver maximises one number: revenue from the customers it serves, minus tour cost, feeder trucks, handling, depot rent, the capital cost of the investment and the main haul.</p>
+        <p>A customer that costs more than it pays may be left out. Payback is the investment divided by the yearly profit.</p>
+      </article>
+<article class="step" data-step="algorithm">
+
+        <h3>The search: PyVRP inside a location loop</h3>
+        <p>For a given set of open depots, PyVRP solves a prize-collecting multi-depot routing problem with time windows. Around it, a greedy loop adds one depot at a time.</p>
+        <p>The default run tried <b data-n="tried">…</b> depot sets in <b data-n="iterations">…</b> rounds and kept the most profitable one.</p>
+      </article>
+<article class="step" data-step="result">
+
+        <h3>The output: a network on the map</h3>
+        <p>The solver returns <b data-n="opened">…</b> warehouse(s) to open, <b data-n="routes">…</b> tours on real streets, <b data-n="served">…</b> customers served, and the earnings that follow.</p>
+        <p>Customers are coloured by the depot that serves them; grey ones were not worth serving at these inputs.</p>
+        <p class="step__links"><a class="btn btn--sm" href="#configurator">Change the options and optimise</a></p>
+      </article>
+</details>
+    </div>
+  </div>
+  <div class="wrap">
+    <details class="pitch-inspect" id="local-tour-replay"><summary>Replay the local pilot’s morning tours</summary>
+    <figure class="hero__city panel" aria-label="Animated real map of the Zürich last mile">
+      <div class="hero__mapwrap">
+        <div class="hero__map" role="img" aria-label="Real map of Zürich with the CST city hub, customer addresses and the routed morning tours of e-vans and cargo bikes replayed on a clock"></div>
+        <div class="hero__hud" aria-live="off"></div>
+        <div class="map-credit hero__attribution"></div>
+      </div>
+      <div class="hero__mapfoot">
+        <div class="legend hero__legend"></div>
+        <p class="hero__counts small muted"><span class="tag tag--research">real addresses (OSM)</span> <span class="tag tag--live">tours: PyVRP</span>
+          <span class="tag tag--derived" data-hero-streets>snapped to real streets</span> <span class="tag tag--illustrative">replay time-compressed</span></p>
+      </div>
+    </figure>
+    </details>
+    <details class="pitch-inspect">
+<summary>Inspect network assumptions</summary><ul class="note system-notes" id="system-notes" aria-label="Notes on the model"></ul>
+</details>
+  </div>
+</section>
+
+<section class="section pitch-scene" id="evidence">
+<div class="wrap">
+<p class="kicker">Evidence and assumptions</p>
+<h2 class="h2">Which inputs come from whom?</h2>
+<dl class="pitch-metrics">
+<div>
+<dt>CST · 18 t electric truck rate</dt>
+<dd data-pitch="truck">…</dd></div>
+<div>
+<dt>Public research · mapped receiver</dt>
+<dd data-pitch="address">…</dd></div>
+<div>
+<dt>Team assumption · pallets per delivery</dt>
+<dd data-pitch="volume">…</dd></div></dl>
+<p>Addresses establish where demand could occur. Pallets, delivery windows and service times determine whether those stops fit on one tour.</p>
+<details class="pitch-inspect">
+<summary>Inspect source cells, demand profiles and ranges</summary>
+<section class="section section--alt" id="data">
+  <div class="wrap">
+    <p class="kicker"><b>04</b> — The data</p>
+    <h2 class="h2 reveal">One data pack, real addresses, labelled assumptions</h2>
+    <p class="sub reveal">Nine spreadsheet tabs of rates, surcharges, rents, handling costs, funicular specs and emission factors were parsed
+      into a SQLite model. Every value keeps its <b>source cell</b> and an <b>origin label</b>, so CST data and our own assumptions never mix.
+      The second view shows the demand cases built on real addresses.</p>
+    <div class="legend-box reveal" id="origin-legend"></div>
+    <div class="tabs views" role="tablist" aria-label="Data views" data-views>
+      <button type="button" role="tab" aria-selected="true" data-view="givens">The data pack</button>
+      <button type="button" role="tab" aria-selected="false" data-view="case">Who · when · how</button>
+    </div>
+    <div id="givens" class="view">
+    <div class="panel givens" id="givens-panel">
+      <div class="panel__head">
+        <div class="tabs" role="tablist" aria-label="Data tables"></div>
+        <input class="givens__filter" type="search" placeholder="Filter rows…" aria-label="Filter rows">
+      </div>
+      <p class="panel__sub givens__caption"></p>
+      <div class="givens__table hscroll"></div>
+    </div>
+      </div>
+    <div id="case" class="view" hidden>
+      <p class="note">The handbook asks every team to pick a delivery area, product groups and customer segments. Ours is the City of Zürich,
+        with three demand cases built on real addresses. Pick one: the pictures show <b>who</b> gets how much, <b>when</b> it has to arrive, and
+        <b>how</b> it travels today against the CST chain.</p>
+    <div class="case__switch"></div>
+
+    <h3 class="h3 wwh"><span class="wwh__n">Who</span> Shippers, customers and pallets per day</h3>
+    <div class="panel who">
+<div class="empty">Loading the demand case…</div></div>
+
+    <h3 class="h3 wwh"><span class="wwh__n">When</span> Delivery windows, rules and transit on one clock</h3>
+    <div class="panel when"></div>
+
+    <h3 class="h3 wwh"><span class="wwh__n">How</span> Today's direct truck against the CST chain</h3>
+    <div class="panel how"></div>
+      </div>
+  </div>
+</section>
+</details>
+<details class="pitch-inspect">
+<summary>Inspect vehicle and access rules</summary>
+<section class="section" id="constraints">
+  <div class="wrap">
+    <p class="kicker"><b>05</b> — The rules</p>
+    <h2 class="h2 reveal">Who may drive when, and every other rule</h2>
+    <p class="sub reveal">Swiss heavy goods trucks generally run between 05:00 and 22:00. The rule covers diesel and electric trucks. For this weekday plan, a heavy-truck fleet can depart earlier only when all orders in its routing calculation qualify under the assumed fresh-food exemption. Light vans may start earlier where local access permits.
+      Zürich pedestrian zones generally allow motor deliveries from 05:00 to 12:00. The model checks morning access at delivery points and uses district-level approximations for local bans. Street permits and feeder schedules require separate verification. <a href="https://www.astra.admin.ch/de/sonntags-und-nachtfahrten">Federal driving rules</a> · <a href="https://www.stadt-zuerich.ch/de/mobilitaet/parkieren/zufahrtsbewilligungen.html">Zürich access zones</a>.</p>
+    <div class="clock-grid">
+      <div class="panel clock-panel"><svg class="clock" viewBox="-26 -26 472 472" role="img" aria-label="24-hour clock of driving rules"></svg></div>
+      <div class="panel clock-side">
+        <div class="panel__head">
+<h3>At <span class="num" data-clock-time>05:00</span></h3><span class="tag tag--cst">CST data</span></div>
+        <input class="slider" type="range" min="0" max="1439" step="5" value="300" aria-label="Time of day">
+        <div class="controls"><button class="btn btn--sm" type="button" data-clock-play>Play the night</button></div>
+        <ul class="clock-status"></ul>
+      </div>
+    </div>
+    <div class="panel constraints-panel" style="margin-top:16px">
+      <div class="panel__head">
+<h3>All constraints</h3><span class="tag tag--plain" data-constraints-count>loading</span></div>
+      <p class="panel__sub">Rules from the case handbook, the data pack, Swiss law and the City of Zurich. The badge says how the model
+        handles each one; open gaps are listed as such.</p>
+      <div class="constraints" data-constraints></div>
+    </div>
+    <div class="panel vehicle-matrix-panel" style="margin-top:16px">
+      <div class="panel__head">
+<h3>Constraints per vehicle</h3><span class="tag tag--live" data-vm-tag>live</span></div>
+      <p class="panel__sub">Which rule applies to which vehicle, with the values the model uses. Switch the pallet weight to see when
+        payload, not floor space, limits a vehicle.</p>
+      <div class="tabs tabs--sm" role="tablist" aria-label="Pallet weight" data-vm-weights></div>
+      <div class="hscroll" data-vm-table></div>
+    </div>
+  </div>
+</section>
+</details></div>
+</section>
+<section class="section pitch-scene" id="economics">
+<div class="wrap">
+<p class="kicker">Worked example · bakery</p>
+<h2 class="h2">How much can the main haul cost?</h2>      <dl class="hero__kpis">
+        <div>
+<dt>Direct truck</dt>
+<dd class="num" data-kpi="road">…</dd><span class="hero__kpi-sub">per pallet, all-in</span></div>
+        <div class="is-key">
+<dt>Max main-haul price</dt>
+<dd class="num" data-kpi="xmax">…</dd><span class="hero__kpi-sub">ceiling for matching direct-road cost</span></div>
+        </dl><div id="pitch-stacks"></div><p id="bakery-verdict" aria-live="polite"></p>
+<details class="pitch-inspect"><summary>Test the bakery inputs, transit time and emissions</summary><dl class="hero__kpis"><div>
+<dt>Hub chain without main haul</dt>
+<dd class="num" data-kpi="chain">…</dd><span class="hero__kpi-sub">handling, hub, last mile</span></div>
+        <div>
+<dt>CO₂e per pallet</dt>
+<dd class="num" data-kpi="co2">…</dd><span class="hero__kpi-sub">truck → hub chain</span></div>
+      </dl>      <p class="note hero__note"><span class="tag tag--live">live model</span> One bakery chain as the worked example, with the data-pack values and
+        our flagged assumptions. Change them in the <a href="#cost">cost model</a>.</p>
+<dl class="pitch-metrics">
+<div>
+<dt>Direct transit</dt>
+<dd data-pitch="roadtime">…</dd></div>
+<div>
+<dt>Hub transit</dt>
+<dd data-pitch="hubtime">…</dd></div>
+<div>
+<dt>Assumed funicular fee / pallet</dt>
+<dd data-pitch="fee">…</dd></div></dl>
+<div class="panel derive__knobs" aria-label="Jury knobs"></div>
+
+
+<p id="pitch-thresholds" class="note" aria-live="polite"></p>
+<p>We use full handling costs and charge hub space once. Published handling tariffs with margin are comparison benchmarks. Subtract handling, hub space and last-mile delivery from direct-road cost. The balance is the maximum main-haul fee. Operator profit uses the shipper quote and all daily costs.</p>
+</details>
+<section id="warehouse-economics" class="panel warehouse-economics">
+  <section id="corridor-cost">
+    <p class="kicker">From construction cost to a pallet fee</p>
+    <h3 class="h3">What does carrying one pallet cost?</h3>
+    <p id="corridor-price" class="demo-price" aria-live="polite"></p>
+    <figure><figcaption>Main-haul cost as paying freight grows</figcaption><div id="corridor-curve"></div><div id="corridor-terms"></div></figure>
+    <details class="pitch-inspect"><summary>Calculate the fee from construction, financing and marginal cost</summary>
+    <label>Freight for the main-haul calculation <select id="corridor-basis"><option value="market">One warehouse · selected demand scenario</option><option value="local">Routed case plus additional contracts</option></select></label>
+    <p id="corridor-demand"></p>
+    <p>Each paid pallet covers the cost of moving it and a share of the corridor’s fixed bill. More paid freight spreads the same construction and operating bill across more pallets.</p>
+    <p class="note">The hack data pack supplies a 50 km reference, 1,800 pallets/hour per direction and a 60,000/day system limit. The CHF 32 million/km benchmark includes excavation disposal and comes from an earlier CST design. Cable equipment, shafts and operating costs need their own estimates. <a href="https://www.bav.admin.ch/dam/de/sd-web/te93mlK6cnaI/sug-erlaeuterungsbericht-cst.pdf#page=141">CST planning report, §13.1</a></p>
+    <details class="pitch-inspect"><summary>Change construction, operating and freight assumptions</summary>
+    <form class="warehouse-controls"><label>Corridor length · km<input type="number" name="km" value="50" min="1" max="500" step="any" required></label>
+<label>Tunnel shell · CHF million/km<input type="number" name="shell" value="32" min="0" max="500" step="any" required></label>
+<label>Additional line equipment and works · CHF million<input type="number" name="equipment" value="400" min="0" max="20000" step="any" required></label>
+<label>Annual construction financing rate · %<input type="number" name="interest" value="5" min="0" max="30" step="any" required></label>
+<label>Annual fixed operations & maintenance · % of investment<input type="number" name="opex" value="2" min="0" max="30" step="any" required></label>
+<label>Energy intensity · kWh/pallet-km<input type="number" name="intensity" value="0.02" min="0" max="5" step="any" required></label>
+<label>Power price · CHF/kWh<input type="number" name="power" value="0.20" min="0" max="10" step="any" required></label>
+<label>Variable wear and service · CHF/pallet<input type="number" name="wear" value="0.80" min="0" max="200" step="any" required></label>
+<label>Operating hours per day<input type="number" name="hours" value="16" min="1" max="24" step="any" required></label>
+<label>Additional paying freight into Zürich · pallets/day<input type="number" name="other" value="0" min="0" max="60000" step="any" required></label>
+<label>Paid freight back from Zürich · % of inward pallets<input type="number" name="backhaul" value="0" min="0" max="100" step="any" required></label></form></details>
+    <p class="note">Coop already serves Zürich by rail from Schafisheim with three trains a day. This demonstrates concentrated freight; winning it for CST would require a separate customer agreement. <a href="https://www.zh.ch/content/dam/zhweb/bilder-dokumente/themen/mobilitaet/mobilitaetsplanung/g%C3%BCterverkehr-und-logistikkozept/kgl_jahresbericht_2025.pdf#page=4">Canton of Zürich, 2025</a></p>
+    <h4>From construction budget to break-even fee</h4>
+    <div id="corridor-calculation" aria-live="polite"></div>
+    <details class="pitch-inspect"><summary>Compare financing rates and repayment periods</summary>
+      <div class="hscroll"><table class="tbl"><caption>Average monthly costs over the repayment period</caption>
+      <thead><tr><th>Annual rate</th><th>Years</th><th>Principal + interest</th><th>Fixed operations</th><th>Total fixed bill</th></tr></thead>
+      <tbody id="corridor-financing"></tbody></table></div>
+    </details>
+    <p id="corridor-summary" aria-live="polite">Loading corridor economics…</p>
+
+    <div class="hscroll"><table class="tbl"><caption>Cost recovery for the selected freight at one warehouse</caption>
+      <thead><tr><th>Sites</th><th>Years</th><th>Into Zürich/day</th><th>Paid returns/day</th><th>Fixed CHF/month</th><th>Fixed / pallet</th><th>Marginal / pallet</th><th>Total CHF/month</th><th>CHF/pallet</th></tr></thead>
+      <tbody id="corridor-rows"></tbody></table></div>
+    <p class="note">Illustrative defaults: CHF 400M for additional line works and equipment, 5% annual financing, annual fixed operations at 2% of investment, 0.02 kWh/pallet-km at CHF 0.20/kWh plus CHF 0.80/pallet for variable wear and service, 16 hours/day and 300 days/year. Both directions pay the same fee. Only return freight with a paying customer counts. Local collection, handling and warehouse costs belong to the last-mile plan.</p>
+    </details>
+  </section>
+  <details class="pitch-inspect"><summary>Explore local operator profit and rising road prices</summary>
+  <p class="kicker">Mixed Zürich network · operator economics</p>
+  <h3 class="h3">What does the one-warehouse operator earn?</h3>
+  <p>One warehouse receives the train and dispatches the fleet. The profit projection uses deliveries from the routed local case.</p>
+  <div class="warehouse-controls">
+    <label>Increase in direct-road prices <output id="warehouse-uplift-value">0%</output>
+      <input class="slider" id="warehouse-uplift" type="range" min="0" max="100" step="5" value="0">
+    </label>
+    <label>Main-haul fee in profit comparison
+      <select id="warehouse-fee"><option value="case">Case assumption · CHF 25</option><option value="20">Recover corridor costs over 20 years</option><option value="30">Recover corridor costs over 30 years</option></select>
+    </label>
+    <label>Shipper contract
+      <select id="warehouse-contract"><option value="fixed">Keep our delivery price fixed</option><option value="indexed">Raise our delivery price by the same %</option></select>
+    </label>
+  </div>
+  <p id="warehouse-conclusion" aria-live="polite"></p>
+  <div class="warehouse-plots">
+    <figure><figcaption>How does profit accumulate?</figcaption><div id="warehouse-profit-chart"></div><div id="warehouse-legend"></div></figure>
+    <figure><figcaption id="warehouse-road-caption">How does the chosen plan compare with road?</figcaption><div id="warehouse-road-chart"></div><div id="warehouse-road-legend"></div></figure>
+  </div>
+  <div class="hscroll"><table class="tbl"><caption>Daily deliveries and unit economics at the selected prices</caption>
+    <thead><tr><th>Sites</th><th>Pallets/day</th><th>Shipper pays / pallet</th><th>CST cost / pallet</th><th>Direct road / pallet</th><th>Profit / year</th></tr></thead>
+    <tbody id="warehouse-rows"></tbody></table></div>
+  <p id="warehouse-method" class="note"></p>
+  <p id="pitch-offer" class="note"></p>
+  <div id="warehouse-progress" role="status">Loading warehouse plans…</div>
+  </details>
+</section>
+<details class="pitch-inspect">
+<summary>Change assumptions and inspect the cost breakdown</summary>
+<section class="section" id="cost">
+  <div class="wrap">
+    <p class="kicker"><b>07</b> — The live cost model</p>
+    <h2 class="h2 reveal">Move an assumption, the number moves with it</h2>
+    <p class="sub reveal">Every slider is a parameter from the database with its origin label. Pick a scenario, change the vehicles, or stress
+      any value. The answer to the case is the <b>maximum main-haul price per pallet</b>.</p>
+    <div class="cost">
+      <aside class="panel cost__controls">
+        <div class="panel__head">
+<h3>Assumptions</h3><button class="btn btn--ghost btn--sm" type="button" data-reset>Reset to data pack</button></div>
+        <div class="cost__scenarios controls" aria-label="Scenarios"></div>
+        <div class="cost__choices"></div>
+        <div class="cost__sliders"></div>
+      </aside>
+      <div class="cost__out">
+        <div class="kpis"></div>
+        <div class="panel">
+          <div class="panel__head">
+<h3>Cost per pallet, part by part</h3><span class="tag tag--live">live model</span></div>
+          <div class="breakdown"></div>
+          <ul class="warnings"></ul>
+        </div>
+        <div class="panel">
+          <div class="panel__head">
+<h3>What moves the answer most</h3><span class="tag tag--live">sensitivity</span></div>
+          <p class="panel__sub">Each bar sets one parameter to the low and high end of its range, all else fixed. Effect on the maximum main-haul price.</p>
+          <div class="tornado"></div>
+        </div>
+        <div class="panel">
+          <div class="panel__head">
+<h3>Scale: pallets per day</h3><span class="tag tag--live">volume curve</span></div>
+          <p class="panel__sub">Same drop size, more customers. Truck cost and hub-chain cost per pallet; the gap is the main-haul budget.</p>
+          <div class="volume"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+</details>
+<details class="pitch-inspect">
+<summary>Inspect equations, costing basis and schema</summary>
+<section class="section section--alt" id="model">
+  <div class="wrap">
+    <p class="kicker"><b>06</b> — The model</p>
+    <h2 class="h2 reveal">A graph, a database, and every equation in one place</h2>
+    <p class="sub reveal">Places are nodes, transport links are edges with mode, distance, time, capacity and what-if modifiers. The data lives
+      in a normalised SQLite schema, and every relationship the cost model uses is registered once, with its LaTeX, and evaluated with a trace.</p>
+
+    <h3 class="h3">The cost logic in five pictures</h3>
+    <div id="formulas">
+      <p class="note">Everything reduces to one subtraction: what the direct truck costs per pallet, minus what the hub chain costs without its
+        main haul. Each picture is drawn from the live model. Move the handbook's jury knobs and watch the bars change.</p>
+
+    <div class="derive">
+<div class="empty">Loading the model…</div></div>
+    <p class="note">All equations with their inputs and data-pack cells are in the <a href="#eq-all">full catalogue</a>; every slider is in the
+      <a href="#cost">cost model</a>.</p>
+      </div>
+
+    <h3 class="h3">The graph model</h3>
+    <div class="panel"><svg class="graph-model" viewBox="0 0 960 330" role="img" aria-label="Graph model of node and edge types"></svg></div>
+
+    <details class="context" id="network">
+      <summary>Context: Switzerland as a freight graph (road, rail, funicular) with what-if scenarios</summary>
+      <p class="note">The system boundary of the case starts at the consolidation hub in Härkingen. This map shows that upstream network; the
+        last mile in Zürich is what the case asks us to design.</p>
+      <figure class="hero__stage panel" aria-label="Animated map of Switzerland with road, rail and CST links">
+      <canvas class="hero__canvas" role="img" aria-label="Simulated night: trucks wait for the night ban to end at 05:00, trains run, the freight funicular streams pallets to Zürich"></canvas>
+      <div class="hero__hud" aria-live="off"></div>
+      <div class="hero__mapfoot">
+        <div class="legend">
+          <span><i style="background:var(--road)"></i>road (motorway)</span>
+          <span><i style="background:var(--rail)"></i>rail</span>
+          <span><i style="background:var(--cst)"></i>CST funicular</span>
+          <span><i style="background:var(--lastmile);width:8px;height:8px;border-radius:50%"></i>last mile</span>
+          <span data-geo-source></span>
+          <span class="tag tag--illustrative">animation illustrative</span>
+        </div>
+        <div class="controls hero__controls" aria-label="Show layers"></div>
+        <div class="controls hero__scenarios" aria-label="What-if scenarios"></div>
+        <p class="hero__counts small muted"></p>
+      </div>
+    </figure>
+    </details>
+
+    <h3 class="h3">The data model</h3>
+    <div class="panel er-panel">
+      <div class="panel__head">
+<h3>SQLite schema</h3><span class="tag tag--plain">click a table</span></div>
+      <div class="er"></div>
+      <div class="er__rows hscroll"></div>
+    </div>
+
+    <h3 class="h3">The equations</h3>
+    <p class="note">The five that matter are explained in pictures <a href="#formulas">above</a>. The complete registry, as the
+      backend evaluates it:</p>
+    <details class="eq-all" id="eq-all">
+      <summary>Full equation catalogue</summary>
+      <div class="equations"></div>
+    </details>
+  </div>
+</section>
+</details></div>
+</section>
+<section class="section pitch-scene" id="day">
+<div class="wrap">
+<p class="kicker">Shared tours</p>
+<h2 class="h2">What changes when a second shipper joins?</h2>
+<p>Hold the freight and hub fixed. Compare separate tours with shared tours, then inspect the vehicles, stops and staff behind the change.</p>
+<div id="pitch-shifts" class="pitch-shifts" aria-label="Mixed Zürich reference operating day"></div>
+<div id="pitch-bundle" aria-live="polite">Loading the Zürich bundling comparison…</div>
+<details class="pitch-inspect">
+<summary>Inspect a typical day and driver shifts</summary>
+<section class="section section--alt" id="operations">
+  <div class="wrap">
+    <p class="kicker"><b>10</b> — Operations and pilot</p>
+    <h2 class="h2 reveal">A typical day: vehicles, tours, staff and shifts</h2>
+    <p class="sub reveal">Pallets arrive by funicular through the night and are staged in the city hub. From 04:00 the hub team loads the first
+      wave; every vehicle runs several tours and reloads at the hub. One route is one driver shift of at most nine hours.</p>
+    <div class="ops__switch"></div>
+    <div class="ops"></div>
+    </div>
+</section>
+</details>
+<details class="pitch-inspect">
+<summary>Inspect routes and hub alternatives</summary>
+<section class="section section--alt" id="routing">
+  <div class="wrap">
+    <p class="kicker"><b>08</b> — Routing and option comparison</p>
+    <h2 class="h2 reveal">Real tours with PyVRP</h2>
+    <p class="sub reveal">The cost model estimates tour length with a formula. Here we solve real tours for the whole city: one shared hub,
+      a mixed fleet (e-vans, refrigerated e-vans, e-cargo bikes) and every shipper's delivery windows. Distances are straight-line × 1.3 for
+      now; the formula estimate comes out about 15–20 % above the solved tours, so it errs on the safe side.</p>
+    <div class="routing">
+      <div class="panel routing__map">
+<div class="panel__head">
+<h3>Zürich delivery area</h3><span data-zurich-source></span></div>
+        <canvas class="zurich-canvas" role="img" aria-label="Map of Zürich districts and customer locations"></canvas>
+        <p class="small muted routing__caption"></p></div>
+      <div class="panel routing__spec">
+        <div class="panel__head">
+<h3>The VRP we solve</h3><span class="tag tag--plain">PyVRP 0.14</span></div>
+        <div class="tex" data-tex="\min \sum_{k \in K} \Big( c^{fix}_{k} \cdot T_k + c^{km}_{k} \cdot D_k \Big)"></div>
+        <ul class="spec-list">
+          <li><b>Depot</b>: Zürich distribution hub, pallets arrive overnight by funicular</li>
+          <li><b>Clients</b>: shops, pharmacies and restaurants with demand in pallets or roll containers</li>
+          <li><b>Time windows</b>: before 07:00 (bakery), pharmacy opening, restaurant prep</li>
+          <li><b>Fleet</b>: e-vans 3.5 t, refrigerated e-vans (+20 % rate) for chilled produce, e-cargo bikes (one roll container, ~165 kg legal payload); rates from the data pack</li>
+          <li><b>Multi-trip</b>: vehicles reload at the hub between tours; one route = one driver shift (max 9 h)</li>
+          <li><b>Backhaul</b>: pickups (empties, returns) are supported by the model, not yet used in this scenario</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+</details></div>
+</section>
+<section class="section pitch-scene" id="market">
+<div class="wrap">
+<p class="kicker">Revenue hypotheses</p>
+<h2 class="h2">Who pays for an earlier delivery?</h2>
+<table class="tbl">
+<thead>
+<tr><th>Paying shipper</th><th>Receiver benefit</th><th>Service to test</th></tr></thead>
+<tbody>
+<tr><td>Produce wholesaler</td><td>Restaurants can prep before service</td><td>Early chilled delivery</td></tr>
+<tr><td>Pharma wholesaler</td><td>Pharmacies can carry less stock</td><td>Reliable replenishment window</td></tr>
+<tr><td>Retail distributor</td><td>Stores free up stockroom space</td><td>Frequent, low-emission drops</td></tr></tbody></table>
+<p>Test premiums with the shipper. Additional income could come from returns, empty pallets, rented hub space and municipal services.</p>
+<details class="pitch-inspect"><summary>Compare trips, emissions and pilot noise targets</summary>
+<dl class="pitch-metrics">
+<div>
+<dt>Bakery example · direct truck tours/day</dt>
+<dd data-pitch="trips">…</dd></div>
+<div>
+<dt>Modelled CO₂e · road → hub / pallet</dt>
+<dd data-pitch="carbon">…</dd></div></dl>
+<p>Noise proxy for the pilot: target zero heavy-vehicle entries between 22:00 and 07:00. Count entries at the district boundary.</p>
+</details>
+<details class="pitch-inspect">
+<summary>Inspect all six handbook answers, premium matrix and sensitivities</summary>
+<section class="section" id="questions">
+  <div class="wrap">
+    <p class="kicker"><b>09</b> — The six business questions</p>
+    <h2 class="h2 reveal">What the handbook asks, answered by the model</h2>
+    <p class="sub reveal">Six questions every team has to answer. Each card gives the answer in one sentence and the live data behind it.
+      The first one decides the case: <b>when is the extra handling earned back?</b></p>
+
+    <article class="panel qcard qcard--key" id="q-breakeven">
+      <header class="qcard__head"><span class="qcard__n num">1</span>
+<div>
+<p class="qcard__topic">Break-even</p>
+        <h3>Under which conditions is the extra handling recovered?</h3></div><span class="tag tag--live">live model</span></header>
+      <p class="qcard__answer" aria-live="polite">…</p>
+      <div class="qcard__body"></div>
+    </article>
+
+    <div class="q__switchrow"><span class="small muted">Questions 2 to 4 also use routed tours on real addresses. Demand case:</span>
+<div class="q__switch"></div></div>
+
+    <article class="panel qcard" id="q-mainhaul">
+      <header class="qcard__head"><span class="qcard__n num">2</span>
+<div>
+<p class="qcard__topic">Main haul</p>
+        <h3>Up to what main-haul cost per pallet does the chain stay competitive?</h3></div><span class="tag tag--live">live model</span></header>
+      <p class="qcard__answer" aria-live="polite">…</p>
+      <div class="qcard__body qcard__body--split"></div>
+    </article>
+
+    <div class="qgrid">
+      <article class="panel qcard" id="q-bundling">
+        <header class="qcard__head"><span class="qcard__n num">3</span>
+<div>
+<p class="qcard__topic">Bundling effect</p>
+          <h3>How does the cost per pallet change when more shippers join the same tours?</h3></div><span class="tag tag--live">routed</span></header>
+        <p class="qcard__answer" aria-live="polite">…</p>
+        <div class="qcard__body"></div>
+      </article>
+      <article class="panel qcard" id="q-hubs">
+        <header class="qcard__head"><span class="qcard__n num">4</span>
+<div>
+<p class="qcard__topic">Hub location</p>
+          <h3>City edge or in the city: how do set-up and cost per pallet differ?</h3></div><span class="tag tag--live">routed</span></header>
+        <p class="qcard__answer" aria-live="polite">…</p>
+        <div class="qcard__body"></div>
+      </article>
+    </div>
+
+    <article class="panel qcard" id="q-loadunit">
+      <header class="qcard__head"><span class="qcard__n num">5</span>
+<div>
+<p class="qcard__topic">Load unit</p>
+        <h3>Which load unit on the last mile, and what does unloading the CST container cost?</h3></div><span class="tag tag--cst">CST data</span></header>
+      <p class="qcard__answer" aria-live="polite">…</p>
+      <div class="qcard__body"></div>
+    </article>
+
+    <article class="panel qcard" id="q-wtp">
+      <header class="qcard__head"><span class="qcard__n num">6</span>
+<div>
+<p class="qcard__topic">Willingness to pay</p>
+        <h3>Who pays a premium for tight windows, zero-emission delivery, night delivery or no storage in the city?</h3></div><span class="tag tag--assumption">hypotheses</span></header>
+      <p class="qcard__answer">…</p>
+      <div class="qcard__body"></div>
+    </article>
+
+    <div class="cards2 q__extra">
+      <div class="panel">
+<div class="panel__head">
+<h3>What else the hub can earn</h3><span class="tag tag--assumption">hypotheses</span></div>
+        <ul class="spec-list" id="q-revenue"></ul></div>
+      <div class="panel">
+<div class="panel__head">
+<h3>Public benefit, in numbers a city can use</h3><span class="tag tag--live">live model</span></div>
+        <div class="kpis q__benefit" id="q-benefit"></div></div>
+    </div>
+  </div>
+</section>
+</details></div>
+</section>
+<section class="section pitch-scene" id="trial">
+<div class="wrap">
+<p class="kicker">Pilot proposal · Zürich Kreis 1, 4 and 5</p>
+<h2 class="h2">What would justify a second district?</h2>
+<dl class="pitch-metrics">
+<div>
+<dt>Estimated bakery pilot budget</dt>
+<dd data-pitch="budget">…</dd></div>
+<div>
+<dt>Setup · operating trial · review</dt>
+<dd data-pitch="weeks">…</dd></div>
+<div>
+<dt>On-time target</dt>
+<dd data-pitch="target">…</dd></div></dl>
+<p>Measure the direct truck first. Add the produce shipper to the bakery tours. Scale if two shippers share tours, on-time delivery reaches 98% and measured chain cost is within 10% of the estimate.</p>
+<p>Proposed partners are the shippers, a carrier, the City of Zürich and CST. Confirm driver breaks, access and shuttle permissions before dispatch.</p>
+<a class="btn" href="#configurator">Find the pilot location ↓</a>
+<details class="pitch-inspect">
+<summary>Inspect pilot partners, cost assumptions and measurements</summary>
+<div id="pilot">
+      <h3 class="h3">A minimum viable pilot in a real neighbourhood</h3>
+      <p class="note">The funicular does not exist yet, but everything this case is about does: the city hub, the two extra handling
+        steps and the bundled last mile. A pilot can measure them now, with a scheduled truck shuttle standing in for the main haul.</p>
+    <div class="pilot"></div></div>
+</details></div>
+</section>
+<section class="section section--alt" id="configurator">
+  <div class="wrap">
+    <p class="kicker">Zürich city pilot · address-level search</p>
+    <h2 class="h2 reveal">Which location earns its place?</h2>
+    <p class="sub">This search uses individual city customers and their pilot volumes. For the full cantonal market, <a href="#city-demand">open the four-cluster demand model</a>.</p>
+    <div class="cfg">
+      <aside class="panel cfg__controls" id="cfg-controls" aria-label="Options">
+<div class="empty">Loading the options…</div></aside>
+      <div class="cfg__main">
+        <div class="cfg__mapbox">
+          <div class="cfgmap" id="cfg-map" role="application" aria-label="3D map of Zürich: candidate sites, customers and the optimised network"></div>
+          <div class="hero__hud" id="cfg-hud"></div>
+          <div class="legend stage__legend" id="cfg-legend"></div>
+          <div class="tooltip" id="cfg-tip" hidden></div>
+          <div class="map-credit" id="cfg-attr"></div>
+        </div>
+        <div id="cfg-status" aria-live="polite"></div>
+        <div id="cfg-result"></div>
+        <details class="cfg-detail">
+<summary>Customer filters and required stops</summary>
+        <div class="panel cfg-cust" id="cfg-customers" aria-label="Customer selection"></div>
+        </details>
+        <details class="cfg-detail">
+<summary>Shippers, customer types and carriers</summary>
+        <div class="cfg-partners" id="cfg-partners"></div>
+</details>
+      </div>
+    </div>
+
+    <details class="pitch-inspect"><summary>Review the five handbook deliverables</summary>
+    <h3 class="h3" id="deliverables">Handbook deliverables, answered by this configuration</h3>
+    <p class="note">The five deliverables of the case handbook, filled from the same solver response as the map above. They change when you optimise another configuration.</p>
+    <div class="deliv" id="cfg-deliverables">
+<div class="empty">Waiting for the first result…</div></div></details>
+  </div>
+</section>
+<details class="pitch-inspect">
+<summary>Inspect bakery verdict, sources and method</summary>
+<section class="section" id="verdict">
+  <div class="wrap">
+    <p class="kicker"><b>11</b> — The verdict</p>
+    <h2 class="h2 reveal">What the whole chain can afford</h2>
+    <div class="verdict"></div>
+  </div>
+</section>
+<section class="section section--alt" id="sources">
+  <div class="wrap">
+    <p class="kicker"><b>12</b> — Sources and method</p>
+    <h2 class="h2 reveal">Where every number comes from</h2>
+    <div class="cards2">
+      <div class="panel">
+<div class="panel__head">
+<h3>Sources</h3></div><ul class="sources"></ul></div>
+      <div class="panel">
+<div class="panel__head">
+<h3>Data use and method</h3></div>
+        <p class="note">The CST data pack may only be used for this hackathon. It is not published with this site's code and is deleted after
+          the event. Values from it are labelled <span class="tag tag--cst">CST data</span> with their sheet and cell.</p>
+        <p class="note">Our own assumptions are labelled <span class="tag tag--assumption">assumption</span> and have a range; the sensitivity
+          chart shows how much each one moves the answer. Values from public sources are labelled
+          <span class="tag tag--research">research</span>; computed values <span class="tag tag--derived">derived</span>.</p>
+        <p class="note">System boundary (data pack): both chains start at the consolidation hub; the road chain is a direct truck from there to the
+          customer; the hub chain is consolidation hub → freight funicular → distribution hub → last mile. The pre-carriage is excluded.</p>
+      </div>
+    </div>
+  </div>
+</section>
+</details></main>
+
+<footer class="footer">
+  <div class="wrap footer__inner">
+    <span>CST Last Mile Twin · START Hack Zürich 2026</span>
+    <span class="muted small">Prototype. Data pack © Cargo sous terrain, hackathon use only.</span>
+  </div>
+</footer>
+
+</body>
+</html>

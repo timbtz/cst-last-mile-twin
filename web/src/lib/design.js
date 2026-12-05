@@ -9,7 +9,7 @@ import { sharedGraph, snapRoutes } from './tours.js';
 export const graphData = () => get('/api/graph');
 
 export async function runDesign(body = {}, signal = undefined) {
-  const res = await fetch('/api/design', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
+  const res = await fetch('/api/design', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ max_depots: 1, ...body }), signal });
   if (!res.ok) {
     let detail = '';
     try { detail = JSON.stringify((await res.json()).detail); } catch { /* not json */ }

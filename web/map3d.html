@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CST Zurich | 3D PyVRP Map, City Hubs &amp; Live Sensitivity</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css" crossorigin="anonymous" />
+  <script defer src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="assets/css/base.css" />
+  <link rel="stylesheet" href="assets/css/sections.css" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --p-bg: #070d1a;
+      --p-panel: #0f172a;
+      --p-card: #131f38;
+      --p-border: #243554;
+      --p-text: #f1f5f9;
+      --p-muted: #94a3b8;
+      --p-emerald: #10b981;
+      --p-cyan: #06b6d4;
+      --p-amber: #f59e0b;
+      --p-rose: #f43f5e;
+      --bike: #ff7ab8;                 /* the street-network layers of the shared map need this token */
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--p-bg);
+      color: var(--p-text);
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 18px;
+      background: #0a1224;
+      border-bottom: 1px solid var(--p-border);
+      gap: 12px;
+    }
+    .hdr-left { display: flex; align-items: center; gap: 10px; }
+    .badge {
+      background: linear-gradient(135deg, var(--p-cyan), var(--p-emerald));
+      color: #04131c;
+      font-weight: 800;
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 7px;
+    }
+    .hdr h1 { font-size: 16px; font-weight: 800; }
+    .hdr-right { display: flex; align-items: center; gap: 8px; }
+    .pbtn {
+      background: var(--p-card);
+      border: 1px solid var(--p-border);
+      color: var(--p-text);
+      padding: 6px 12px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .pbtn:hover { border-color: var(--p-cyan); }
+    .pbtn.active {
+      background: rgba(16, 185, 129, 0.22);
+      border-color: var(--p-emerald);
+      color: #6ee7b7;
+    }
+    .workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 415px;
+      min-height: 0;
+    }
+    .map-pane {
+      position: relative;
+      height: 100%;
+      background: #081122;
+    }
+    #map3d {
+      width: 100%;
+      height: 100%;
+    }
+    .map-hud {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(10, 18, 36, 0.88);
+      border: 1px solid var(--p-border);
+      padding: 8px 12px;
+      border-radius: 10px;
+      backdrop-filter: blur(6px);
+      font-size: 12px;
+    }
+    .map-legend {
+      position: absolute;
+      bottom: 14px;
+      left: 12px;
+      z-index: 10;
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: rgba(10, 18, 36, 0.88);
+      border: 1px solid var(--p-border);
+      padding: 7px 12px;
+      border-radius: 9px;
+      font-size: 11px;
+      color: var(--p-muted);
+    }
+    .map-legend .dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+    .map-tip {
+      position: absolute;
+      z-index: 20;
+      pointer-events: none;
+      background: rgba(10, 18, 36, 0.94);
+      border: 1px solid var(--p-cyan);
+      color: #f8fafc;
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      max-width: 260px;
+    }
+    .side {
+      background: var(--p-panel);
+      border-left: 1px solid var(--p-border);
+      padding: 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .scard {
+      background: var(--p-card);
+      border: 1px solid var(--p-border);
+      border-radius: 11px;
+      padding: 12px 14px;
+    }
+    .scard h2 {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--p-cyan);
+      margin-bottom: 8px;
+    }
+    .hub-btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .hub-btn {
+      text-align: left;
+      background: #0b1426;
+      border: 1.5px solid var(--p-border);
+      color: var(--p-text);
+      padding: 9px 10px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .hub-btn.active {
+      border-color: var(--p-emerald);
+      background: rgba(16, 185, 129, 0.16);
+    }
+    .hub-btn strong { display: block; font-size: 12.5px; margin-bottom: 2px; }
+    .hub-btn span { font-size: 11px; color: var(--p-muted); }
+    .why-box {
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: #cbd5e1;
+      background: rgba(6, 182, 212, 0.08);
+      border: 1px solid rgba(6, 182, 212, 0.25);
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-bottom: 8px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .kpi {
+      background: #0b1426;
+      border: 1px solid var(--p-border);
+      border-radius: 9px;
+      padding: 9px 10px;
+    }
+    .kpi.full { grid-column: span 2; border-color: var(--p-emerald); background: rgba(16, 185, 129, 0.12); }
+    .kpi .kl { font-size: 10.5px; color: var(--p-muted); text-transform: uppercase; letter-spacing: 0.4px; }
+    .kpi .kv { font-size: 22px; font-weight: 900; margin-top: 2px; }
+    .kpi .ks { font-size: 10.5px; color: var(--p-muted); margin-top: 2px; }
+    .kv.green { color: #34d399; }
+    .kv.cyan { color: #22d3ee; }
+    .kv.rose { color: #fb7185; }
+    .sl-item { margin-bottom: 8px; }
+    .sl-item label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      margin-bottom: 3px;
+    }
+    .sl-item label b { color: var(--p-cyan); }
+    input[type="range"] { width: 100%; accent-color: var(--p-emerald); cursor: pointer; }
+    .mini-bar-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      margin-bottom: 4px;
+    }
+    .mini-bar-row .lbl { width: 108px; color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mini-bar-track { flex: 1; height: 10px; background: #0a1324; border-radius: 4px; overflow: hidden; }
+    .mini-bar-fill { height: 100%; border-radius: 4px; }
+    .mini-bar-val { width: 56px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+    @media (max-width: 1000px) {
+      .workspace { grid-template-columns: 1fr; grid-template-rows: 52vh 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hdr">
+    <div class="hdr-left">
+      <span class="badge">3D PyVRP ZURICH</span>
+      <h1>Cargo sous terrain: City Hub Decision &amp; Live Sensitivity</h1>
+    </div>
+    <div class="hdr-right">
+      <button class="pbtn active" id="btn3d" type="button">3D View</button>
+      <button class="pbtn" id="btnPlay" type="button">Play Routes</button>
+      <a class="pbtn" href="deck.html">&larr; 6-Slide Pitch Deck</a>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <section class="map-pane" id="mapBox">
+      <div id="map3d"></div>
+      <div class="map-hud">
+        <strong id="hudClock" style="font-variant-numeric:tabular-nums;color:#22d3ee;">05:30</strong>
+        <span id="hudStatus" style="color:#cbd5e1;">Loading real 3D PyVRP routes...</span>
+      </div>
+      <div class="map-legend" id="mapLegend">
+        <span><i class="dot" style="background:#10b981"></i>Opened CST City Hub (3D Column)</span>
+        <span><i class="dot" style="background:#06b6d4"></i>e-Van PyVRP Tour</span>
+        <span><i class="dot" style="background:#34d399"></i>e-Cargo Bike Tour</span>
+        <span><i class="dot" style="background:#f59e0b"></i>Zurich B2B Customer</span>
+      </div>
+      <div class="map-tip" id="mapTip" hidden></div>
+    </section>
+
+    <aside class="side">
+      <div class="scard">
+        <h2>1. Quanti City Hub a Zurigo e Perche?</h2>
+        <div class="hub-btn-row">
+          <button class="hub-btn active" id="btn1Hub" type="button">
+            <strong>FASE 1: 1 Hub Centrale</strong>
+            <span>Zentrum Nord / Hardbrucke</span>
+          </button>
+          <button class="hub-btn" id="btn2Hub" type="button">
+            <strong>FASE 2: 2 Hub Centrali</strong>
+            <span>+ Zentrum Sud (~1,900 pal/g)</span>
+          </button>
+        </div>
+        <div class="why-box" id="hubWhy">
+          <strong>Perche 1 solo hub oggi:</strong> stare in centro dimezza i km (-46% km e -CHF 10.29/pallet vs periferia), abilita le bici cargo nel Kreis 1 ed evita CHF 512k/anno + CHF 1M per un secondo capannone finche restiamo sotto ~1,200 pallet/giorno.
+        </div>
+        <div style="font-size:10.5px;color:var(--p-muted);margin-bottom:5px;text-transform:uppercase;">PyVRP Last-Mile Cost sui 5 Hub Candidati di Zurigo</div>
+        <div id="fiveHubBars"></div>
+      </div>
+
+      <div class="scard">
+        <h2>2. Ritorno per Singolo Pallet vs. Camion Diretto</h2>
+        <div class="kpi-grid">
+          <div class="kpi full">
+            <div class="kl">Extra Ritorno per 1 Pallet Ristorante (dopo tunnel)</div>
+            <div class="kv green" id="kGastro">+CHF 25.78</div>
+            <div class="ks" id="kGastroSub">Camion diretto CHF 78.83 vs CST CHF 43.05 + tunnel + vuoti/alba</div>
+          </div>
+          <div class="kpi">
+            <div class="kl">Media Hub (Commerciale)</div>
+            <div class="kv green" id="kComm">+CHF 21.18</div>
+            <div class="ks" id="kAnnual">CHF 7.62M / anno</div>
+          </div>
+          <div class="kpi">
+            <div class="kl">Puro Costo + Subaffitto</div>
+            <div class="kv cyan" id="kParity">+CHF 12.73</div>
+            <div class="ks" id="kMaxMh">Max tunnel: CHF 27.39</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="scard">
+        <h2>3. Sensitivity Live: Come Cambia il Ritorno</h2>
+        <div class="hub-btn-row" style="margin-bottom:10px;">
+          <button class="pbtn active" id="btnModeInner" type="button">Hub Centro (Hardbrucke)</button>
+          <button class="pbtn" id="btnModeEdge" type="button">Hub Periferia (Altstetten)</button>
+        </div>
+        <div class="sl-item">
+          <label>Pallet per Fermata (Drop Size) <b id="vDrop">2.20 EUP</b></label>
+          <input type="range" id="sDrop" min="1.0" max="4.0" step="0.1" value="2.2" />
+        </div>
+        <div class="sl-item">
+          <label>Prezzo Tunnel CST (50 km) <b id="vMh">CHF 18</b></label>
+          <input type="range" id="sMh" min="10" max="30" step="1" value="18" />
+        </div>
+        <div class="sl-item">
+          <label>Stipendio Orario Staff/Rider <b id="vWage">CHF 36.51</b></label>
+          <input type="range" id="sWage" min="30" max="50" step="0.5" value="36.51" />
+        </div>
+        <div class="sl-item">
+          <label>Traffico / Pedaggi Strada <b id="vCong">7.3%</b></label>
+          <input type="range" id="sCong" min="0" max="25" step="0.5" value="7.28" />
+        </div>
+        <svg id="svgMiniTornado" viewBox="0 0 375 135" style="width:100%;height:auto;margin-top:4px;"></svg>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module" src="src/map3d.js"></script>
+</body>
+</html>

@@ -51,7 +51,7 @@ def chain_of(brand: str | None, name: str | None) -> str:
 
 
 def case_dict(path: Path = ZURICH) -> dict:
-    pois = [p for p in json.loads(path.read_text())["pois"] if p["kind"] == "supermarket"]
+    pois = [p for p in json.loads(path.read_text(encoding="utf-8"))["pois"] if p["kind"] == "supermarket"]
     sites, shippers = [], []
     for key, label, _, eup, (dc_name, lat, lon), service in CHAINS:
         stores = [p for p in pois if chain_of(p.get("brand"), p.get("name")) == key]

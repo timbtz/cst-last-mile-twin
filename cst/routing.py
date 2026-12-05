@@ -201,7 +201,7 @@ def solve(depot: Place | list[Place], stops: list[Stop], fleet: list[FleetType],
         chilled = s.temp_class in CHILLED
         prize = int(round((s.prize_chf or 0) * (eup / s.eup if s.eup else 1) * MICRO))
         m.add_client(stop_locs[s.id], delivery=[slots, int(round(s.kg * eup)), slots if chilled else 0],
-                     pickup=[int(round(s.pickup_eup * eup / s.eup * SLOTS_PER_EUP)) if s.eup else 0, 0, 0],
+                     pickup=[int(round(s.pickup_eup * (eup / s.eup if s.eup else 1.0) * SLOTS_PER_EUP)), 0, 0],   # eup == 0: pickup-only stop
                      service_duration=int(round(service * 60)),
                      tw_early=int(s.window[0] * 3600), tw_late=int(s.window[1] * 3600),
                      prize=prize, required=s.required, name=s.id)
@@ -232,9 +232,11 @@ def solve(depot: Place | list[Place], stops: list[Stop], fleet: list[FleetType],
                 if not visited or visited[-1] != s.id or schedule[-1]["trip"] != act.trip:
                     visited.append(s.id)
                     path.append([s.lon, s.lat])
-                    schedule.append({"stop": s.id, "trip": act.trip, "arrive_h": act.start_time / 3600, "eup": eup})
+                    schedule.append({"stop": s.id, "trip": act.trip, "arrive_h": act.start_time / 3600, "eup": eup,
+                                     "pickup": s.pickup_eup * (eup / s.eup if s.eup else 1.0)})
                 else:
                     schedule[-1]["eup"] += eup
+                    schedule[-1]["pickup"] += s.pickup_eup * (eup / s.eup if s.eup else 1.0)
             elif act.is_depot() and path[-1] != hp:
                 path.append(hp)
         if path[-1] != hp:

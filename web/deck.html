@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CST Zurich Last Mile | 6-Slide Executive Pitch</title>
+  <style>
+    :root {
+      --bg: #060b16;
+      --surface: #0f172a;
+      --card: #131f38;
+      --border: #243554;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --cyan: #06b6d4;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --blue: #3b82f6;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 28px;
+      background: #0a1224;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .hdr .tag {
+      background: linear-gradient(135deg, var(--cyan), var(--emerald));
+      color: #04131c;
+      font-weight: 900;
+      padding: 4px 10px;
+      border-radius: 6px;
+      margin-right: 10px;
+    }
+    .nav { display: flex; align-items: center; gap: 10px; }
+    .btn {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn:hover { border-color: var(--cyan); }
+    .btn.cta {
+      background: linear-gradient(135deg, var(--emerald), #059669);
+      color: #02140d;
+      border-color: var(--emerald);
+      font-weight: 800;
+    }
+    .prog { height: 3px; background: #132038; width: 100%; }
+    .prog-fill { height: 100%; background: linear-gradient(90deg, var(--cyan), var(--emerald)); transition: width 0.25s ease; }
+    .stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 22px 38px;
+      overflow-y: auto;
+    }
+    .slide { display: none; width: 100%; max-width: 1240px; animation: fadeIn 0.2s ease; }
+    .slide.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+    .kicker {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+      color: var(--cyan);
+      margin-bottom: 8px;
+    }
+    h1.title {
+      font-size: 38px;
+      font-weight: 900;
+      line-height: 1.12;
+      margin-bottom: 12px;
+    }
+    .lead {
+      font-size: 17px;
+      color: var(--muted);
+      margin-bottom: 24px;
+      max-width: 980px;
+      line-height: 1.45;
+    }
+    .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    .g3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px 24px;
+    }
+    .card.win {
+      border: 2px solid var(--emerald);
+      background: linear-gradient(160deg, rgba(16, 185, 129, 0.16), rgba(19, 31, 56, 0.96));
+    }
+    .card.warn {
+      border: 1.5px solid var(--amber);
+      background: linear-gradient(160deg, rgba(245, 158, 11, 0.12), rgba(19, 31, 56, 0.96));
+    }
+    .card h3 { font-size: 17px; font-weight: 800; margin-bottom: 8px; }
+    .big { font-size: 44px; font-weight: 900; line-height: 1.08; margin: 8px 0; }
+    .big.green { color: #34d399; }
+    .big.cyan { color: #22d3ee; }
+    .big.amber { color: #fbbf24; }
+    .big.rose { color: #fb7185; }
+    .txt { font-size: 14.5px; color: #cbd5e1; line-height: 1.5; }
+    .pill {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      margin-bottom: 8px;
+    }
+    .pill.green { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; }
+    .pill.blue { background: rgba(59, 130, 246, 0.22); color: #93c5fd; }
+    .pill.amber { background: rgba(245, 158, 11, 0.22); color: #fcd34d; }
+    .pill.rose { background: rgba(244, 63, 94, 0.22); color: #fda4af; }
+    .pipeline {
+      display: grid;
+      grid-template-columns: 1fr 28px 1.2fr 28px 1fr 28px 1.5fr 28px 1fr;
+      align-items: center;
+      margin: 22px 0 26px;
+    }
+    .pnode {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 12px;
+      text-align: center;
+    }
+    .pnode.focus {
+      border: 2.5px solid var(--emerald);
+      background: rgba(16, 185, 129, 0.18);
+      box-shadow: 0 0 28px rgba(16, 185, 129, 0.3);
+      transform: scale(1.05);
+    }
+    .pnode strong { display: block; font-size: 15px; margin-bottom: 4px; }
+    .pnode span { font-size: 12px; color: var(--muted); }
+    .parr { text-align: center; font-size: 22px; color: var(--cyan); font-weight: 900; }
+    .banner {
+      margin-top: 18px;
+      padding: 14px 18px;
+      border-radius: 12px;
+      background: rgba(244, 63, 94, 0.12);
+      border: 1px solid rgba(244, 63, 94, 0.45);
+      font-size: 14px;
+      color: #fecdd3;
+    }
+    .receipt-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 9px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 15px;
+    }
+    .receipt-row.total {
+      border-bottom: none;
+      margin-top: 6px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: rgba(16, 185, 129, 0.2);
+      font-size: 19px;
+      font-weight: 900;
+      color: #6ee7b7;
+    }
+    .sl-row { margin-bottom: 13px; }
+    .sl-row label { display: flex; justify-content: space-between; font-size: 13.5px; margin-bottom: 4px; }
+    .sl-row label b { color: var(--cyan); }
+    input[type="range"] { width: 100%; accent-color: var(--emerald); cursor: pointer; }
+    .bar-line { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 13px; }
+    .bar-lbl { width: 170px; font-weight: 700; }
+    .bar-track { flex: 1; height: 14px; background: #0a1324; border-radius: 5px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 5px; }
+    .bar-val { width: 80px; text-align: right; font-weight: 800; }
+    .ftr {
+      text-align: center;
+      padding: 8px;
+      font-size: 11px;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+      background: #080f1f;
+    }
+  </style>
+</head>
+<body>
+  <header class="hdr">
+    <div>
+      <span class="tag">CST ZURICH</span>
+      <strong>START Hack 2026 | The Last Mile That Beats Direct Trucks</strong>
+    </div>
+    <div class="nav">
+      <button class="btn" id="btnPrev">&larr; Prev</button>
+      <span id="counter" style="font-weight:800;min-width:54px;text-align:center;">1 / 6</span>
+      <button class="btn" id="btnNext">Next &rarr;</button>
+      <a class="btn cta js-map3d-link" href="http://127.0.0.1:8650/map3d.html" target="_blank">Open 3D PyVRP Map &rarr;</a>
+    </div>
+  </header>
+  <div class="prog"><div class="prog-fill" id="progFill" style="width:16.7%"></div></div>
+
+  <main class="stage">
+    <!-- SLIDE 1: 1-MINUTE INTRO -->
+    <section class="slide active">
+      <div class="kicker">01 | 1-Minute Intro: What CST Does &amp; Where We Focus</div>
+      <h1 class="title">CST Builds the Tunnel. Our Last Mile Makes It Beat the Truck.</h1>
+      <p class="lead">Cargo sous terrain moves pallets underground from Harkingen to Zurich at 36 km/h (1,800/h). The catch: two extra hub transfers add CHF 12.96/pallet. We redesigned the final 3 km so every pallet earns more than a direct truck.</p>
+
+      <div class="pipeline">
+        <div class="pnode"><strong>Harkingen Hub</strong><span>50 km outskirts<br/>+1 Transfer</span></div>
+        <div class="parr">&rarr;</div>
+        <div class="pnode"><strong>CST Funicular</strong><span>36 km/h | 1,800/h<br/>Zero A1 jams</span></div>
+        <div class="parr">&rarr;</div>
+        <div class="pnode"><strong>Zurich Hub</strong><span>Hardbrucke<br/>+1 Transfer</span></div>
+        <div class="parr">&rarr;</div>
+        <div class="pnode focus"><strong>OUR FOCUS: LAST MILE</strong><span>3-Wave Bundled EVs &amp; Bikes<br/>Beats Direct Trucks</span></div>
+        <div class="parr">&rarr;</div>
+        <div class="pnode"><strong>Zurich B2B</strong><span>Restaurants, Pharma,<br/>Retail &amp; Hotels</span></div>
+      </div>
+
+      <div class="g3">
+        <div class="card warn">
+          <h3>The Penalty to Beat</h3>
+          <div class="big rose">CHF 12.96</div>
+          <p class="txt">Total cost per pallet of CST's two extra transfers, container unloading, and urban hub space.</p>
+        </div>
+        <div class="card">
+          <h3>Faster Than the Truck</h3>
+          <div class="big cyan">126 min</div>
+          <p class="txt">Deterministic CST delivery vs. 162 min mean and 215 min rush hour on direct 18t trucks.</p>
+        </div>
+        <div class="card win">
+          <h3>Extra Return per Restaurant Pallet</h3>
+          <div class="big green">+CHF 25.78</div>
+          <p class="txt">Net surplus per single restaurant pallet over a direct 18t truck, even after CHF 18/pallet for the tunnel.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 2: THE IDEA (3 WAVES) -->
+    <section class="slide">
+      <div class="kicker">02 | The Core Idea: One Fleet Running 14 Hours Across 3 Waves</div>
+      <h1 class="title">Bundle Small Urban Drops. Never Let Vehicles Sit Idle or Return Empty.</h1>
+      <p class="lead">Direct 18t trucks are banned at night (22:00-05:00), barred from Kreis 1 after 11:00, and return empty. Our Hardbrucke hub runs 31 e-vans (&lt;3.5t) and 25 e-cargo bikes across three complementary daily waves (1,200 EUP/day + 200 paid return).</p>
+
+      <div class="g3">
+        <div class="card">
+          <span class="pill amber">WAVE 1 | 04:30 - 08:30</span>
+          <h3>Restaurants &amp; Convenience</h3>
+          <div class="big amber">550 pal/d</div>
+          <p class="txt"><strong>&lt;3.5t e-Vans</strong> depart legally before 05:00 while heavy trucks are banned. Bundling bakery + produce raises drops to 2.4 pallets/stop.</p>
+        </div>
+        <div class="card">
+          <span class="pill blue">WAVE 2 | 09:30 - 14:30</span>
+          <h3>Pharma &amp; Kreis 1 Luxury</h3>
+          <div class="big cyan">430 pal/d</div>
+          <p class="txt"><strong>e-Cargo Bikes</strong> keep delivering past Zurich's 11:00 pedestrian truck cutoff and let Bahnhofstrasse boutiques replace CHF 5,000/m2 stockrooms.</p>
+        </div>
+        <div class="card win">
+          <span class="pill green">WAVE 3 | 14:30 - 20:00</span>
+          <h3>Hotels &amp; Paid Return Loop</h3>
+          <div class="big green">220 in + 200 out</div>
+          <p class="txt">Clean linen in, <strong>soiled laundry &amp; empty restaurant kegs out</strong> in roll cages on the same vans: paid twice on one tour.</p>
+        </div>
+      </div>
+
+      <div class="banner">
+        <strong>Why We Exclude Large Supermarkets (Migros / Coop):</strong> A full-line supermarket takes 15-33 pallets directly to a dock at &lt;CHF 20/pallet. CST cannot beat that. CST dominates fragmented <strong>1 to 3.5 pallet</strong> urban stops.
+      </div>
+    </section>
+
+    <!-- SLIDE 3: HOW MANY CITY HUBS IN ZURICH & WHY (+ 3D PYVRP LAUNCH) -->
+    <section class="slide">
+      <div class="kicker">03 | How Many City Hubs in Zurich &amp; Why (3D PyVRP Proof)</div>
+      <h1 class="title">Start With 1 Central Hub. Scale to 2 Central Hubs. Reject City-Edge Hubs.</h1>
+      <p class="lead">Our 3D PyVRP solver tested all 5 official Zurich CST hub candidates. City-edge hubs look cheaper on rent (-CHF 0.22/pallet) but double driving distance (+CHF 10.51/pallet in van hours) and kill cargo bikes.</p>
+
+      <div class="g2">
+        <div class="card win">
+          <span class="pill green">PHASE 1 (TODAY: &lt;=1,200 PALLETS / DAY)</span>
+          <h3>1 Central Hub: Zurich Zentrum Nord / Hardbrucke</h3>
+          <div class="big green">1 Hub = Optimal</div>
+          <p class="txt" style="margin-bottom:14px;">Beats city-edge Altstetten by <strong>CHF 10.29/pallet</strong> (-46% tour km), unlocks 28% e-cargo bikes in Kreis 1, earns <strong>+CHF 1.31/pallet</strong> from 44.5% commercial office sublease, and avoids paying CHF 1M+ CAPEX &amp; CHF 512k/yr rent for a second hub prematurely.</p>
+          <a class="btn cta js-map3d-link" href="http://127.0.0.1:8650/map3d.html" target="_blank" style="display:inline-block;padding:10px 18px;font-size:14px;">Launch 3D PyVRP Zurich Map Live &rarr;</a>
+        </div>
+
+        <div class="card">
+          <span class="pill blue">PHASE 2 (SCALE: ~1,900 PALLETS / DAY)</span>
+          <h3>2 Central Hubs Only (+ Zentrum Sud)</h3>
+          <p class="txt" style="margin-bottom:14px;">Once volume exceeds 1,200 pallets/day and tunnel fees drop toward CHF 10-15, PyVRP opens <strong>Zentrum Sud</strong> as Hub #2 (1,882 pal/d, CHF 3.88M/yr profit) and still rejects all 3 peripheral hubs:</p>
+          <div class="bar-line"><span class="bar-lbl">Zentrum Nord (Inner)</span><div class="bar-track"><div class="bar-fill" style="width:72%;background:#10b981;"></div></div><span class="bar-val">CHF 62.7</span></div>
+          <div class="bar-line"><span class="bar-lbl">Zentrum Sud (Inner)</span><div class="bar-track"><div class="bar-fill" style="width:74%;background:#06b6d4;"></div></div><span class="bar-val">CHF 64.2</span></div>
+          <div class="bar-line"><span class="bar-lbl">Oerlikon (Edge)</span><div class="bar-track"><div class="bar-fill" style="width:84%;background:#f59e0b;"></div></div><span class="bar-val">CHF 72.5</span></div>
+          <div class="bar-line"><span class="bar-lbl">Zurich Ost (Edge)</span><div class="bar-track"><div class="bar-fill" style="width:99%;background:#f43f5e;"></div></div><span class="bar-val">CHF 85.8</span></div>
+          <div class="bar-line"><span class="bar-lbl">Zurich Nord (Edge)</span><div class="bar-track"><div class="bar-fill" style="width:100%;background:#f43f5e;"></div></div><span class="bar-val">CHF 86.5</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 4: CLEAR ASSUMPTIONS & EXACT PER-PALLET RETURN -->
+    <section class="slide">
+      <div class="kicker">04 | Crystal-Clear Assumptions &amp; Exact Return Per Single Pallet</div>
+      <h1 class="title">Pure Self-Cost Math: +CHF 25.78 Extra Return on Every Restaurant Pallet.</h1>
+      <p class="lead">Zero mixing of internal costs with 3PL prices (Rule 6), zero rent or driver double-counting, and every non-CST assumption clearly labeled below.</p>
+
+      <div class="g2">
+        <div class="card">
+          <h3>Our 5 Explicit Assumptions (Labeled vs. CST Data)</h3>
+          <div class="receipt-row"><span><span class="pill blue" style="margin:0 6px 0 0;">CST</span> Base Fleet, Handling &amp; Wage</span><strong>ASTAG + 36.51/h</strong></div>
+          <div class="receipt-row"><span><span class="pill green" style="margin:0 6px 0 0;">TEAM</span> Zurich Hub Volume (ZH Open Data)</span><strong>1,200 in + 200 out</strong></div>
+          <div class="receipt-row"><span><span class="pill green" style="margin:0 6px 0 0;">TEAM</span> Load Carriers &amp; CST Unload (1.5m)</span><strong>75% Roll Cages | 1.73</strong></div>
+          <div class="receipt-row"><span><span class="pill green" style="margin:0 6px 0 0;">TEAM</span> 3.5t e-Van (&lt;850kg) &amp; e-Cargo Bike</span><strong>2.6 EUP | 43.76/h</strong></div>
+          <div class="receipt-row"><span><span class="pill green" style="margin:0 6px 0 0;">TEAM</span> Reference 50 km Tunnel Fee (Slider)</span><strong>CHF 18.00 / EUP</strong></div>
+          <p class="txt" style="margin-top:12px;font-size:13px;color:var(--muted);">Portfolio average across all 1,200 pallets/day: <strong>+CHF 12.73/pallet</strong> cost-parity return (+CHF 4.58M/yr) and <strong>+CHF 21.18/pallet</strong> total commercial return (+CHF 7.62M/yr).</p>
+        </div>
+
+        <div class="card win">
+          <h3>1 Single Restaurant Pallet: CST vs. Traditional Truck</h3>
+          <div class="receipt-row"><span>Traditional Direct 18t Gastro Truck (Self-Cost)</span><strong style="color:#fbbf24;">CHF 78.83</strong></div>
+          <div class="receipt-row"><span>Less: CST Hub, Unload, Cold &amp; Bundled e-Van</span><strong>-CHF 43.05</strong></div>
+          <div class="receipt-row"><span>Less: Reference 50 km CST Tunnel Fee</span><strong>-CHF 18.00</strong></div>
+          <div class="receipt-row"><span><strong>Pure Cost Saving (After Paying Tunnel)</strong></span><strong style="color:#22d3ee;">+CHF 17.78</strong></div>
+          <div class="receipt-row"><span>Plus: Empty Keg Return (+2) &amp; Silent Pre-07:00 (+6)</span><strong style="color:#6ee7b7;">+CHF 8.00</strong></div>
+          <div class="receipt-row total"><span>EXTRA RETURN PER RESTAURANT PALLET</span><span>+CHF 25.78</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 5: LIVE SENSITIVITY ANALYSIS -->
+    <section class="slide">
+      <div class="kicker">05 | Live Sensitivity: How Changing Any Factor Moves the Whole Project</div>
+      <h1 class="title">Test Every Assumption Live. Resilient on Volume, Sensitive to Drop Size &amp; Hub.</h1>
+      <p class="lead">Move the 4 sliders below to watch how Per-Pallet Return, Restaurant Return, and Annual Hub Profit react instantaneously.</p>
+
+      <div class="g2">
+        <div class="card">
+          <h3>Live Jury Sliders</h3>
+          <div style="display:flex;gap:8px;margin-bottom:14px;">
+            <button class="btn cta" id="sBtnInner" type="button">1 Hub Centro (Hardbrucke)</button>
+            <button class="btn" id="sBtnEdge" type="button">Hub Periferia (Altstetten)</button>
+          </div>
+          <div class="sl-row">
+            <label>Pallets per Stop (Drop Size) <b id="dDrop">2.20 EUP</b></label>
+            <input type="range" id="sDrop" min="1.0" max="4.0" step="0.1" value="2.2" />
+          </div>
+          <div class="sl-row">
+            <label>Assumed 50 km Tunnel Fee <b id="dMh">CHF 18</b></label>
+            <input type="range" id="sMh" min="10" max="30" step="1" value="18" />
+          </div>
+          <div class="sl-row">
+            <label>Warehouse / Rider Wage <b id="dWage">CHF 36.51/h</b></label>
+            <input type="range" id="sWage" min="30" max="50" step="0.5" value="36.51" />
+          </div>
+          <div class="sl-row">
+            <label>Road Congestion Surcharge <b id="dCong">7.3%</b></label>
+            <input type="range" id="sCong" min="0" max="25" step="0.5" value="7.28" />
+          </div>
+          <p class="txt" style="font-size:13px;color:var(--muted);margin-top:8px;"><strong>3 Clear Rules:</strong> (1) Drop size 1.0-3.5 EUP = CST wins; &gt;4.5 EUP = direct truck wins. (2) City-edge hub wipes out 90% of cost-parity margin. (3) Rising congestion (+25%) adds +CHF 10.30/pallet tailwind.</p>
+        </div>
+
+        <div class="card win">
+          <h3>Live Project Return</h3>
+          <div class="g2" style="margin-bottom:14px;">
+            <div><div class="txt" style="font-size:12px;">Restaurant Pallet Return</div><div class="big green" id="oGastro">+CHF 25.78</div></div>
+            <div><div class="txt" style="font-size:12px;">Commercial Hub Return</div><div class="big green" id="oComm">+CHF 21.18</div></div>
+            <div><div class="txt" style="font-size:12px;">Cost-Parity Return</div><div class="big cyan" id="oNet">+CHF 12.73</div></div>
+            <div><div class="txt" style="font-size:12px;">Annual Hub Surplus</div><div class="big cyan" id="oAnnual">CHF 7.62M</div></div>
+          </div>
+          <svg id="svgDeckTornado" viewBox="0 0 480 155" style="width:100%;height:auto;"></svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 6: WHERE WE GO NEXT (12-WEEK MVP & CITY IMPACT) -->
+    <section class="slide">
+      <div class="kicker">06 | Where We Go Next: 12-Week Zurich Pilot &amp; City Impact</div>
+      <h1 class="title">Prove It in 12 Weeks for CHF 90k Net, Years Before the Tunnel Opens.</h1>
+      <p class="lead">Lease one 450 m2 cross-dock bay in Altstetten/Hardbrucke fed by a single consolidated shuttle, running our exact 3-wave e-van and cargo-bike network into Kreis 1 and Kreis 4.</p>
+
+      <div class="g3">
+        <div class="card">
+          <span class="pill blue">THE 12-WEEK PILOT</span>
+          <h3>90 Pallets / Day</h3>
+          <p class="txt" style="margin-top:8px;">3 leased 3.5t e-vans + 4 heavy e-cargo bikes. Anchor partners: Pistor/Saviva (gastro), Galexis (pharma), 2 Bahnhofstrasse flagships, Elis (hotels), Veloblitz/Planzer, and Stadt Zurich Tiefbauamt.</p>
+        </div>
+        <div class="card warn">
+          <span class="pill amber">BUDGET &amp; GO / NO-GO</span>
+          <div class="big amber">CHF 90k Net</div>
+          <p class="txt">CHF 185k gross minus CHF 95k shipper co-funding. Scale only if we hit: <strong>&gt;=2.1 EUP/stop</strong>, <strong>&lt;=4.5 min transfer</strong>, <strong>&gt;=98.5% on-time</strong>, and <strong>&lt;=CHF 29/EUP</strong> last-mile cost.</p>
+        </div>
+        <div class="card win">
+          <span class="pill green">CITY OF ZURICH WIN</span>
+          <div class="big green">-92 Trucks / d</div>
+          <p class="txt"><strong>27,600 fewer heavy diesel truck entries/year</strong>, <strong>-96.1% lifecycle CO2-eq</strong> (2,794 t/yr saved on ewz hydro), and silent &lt;55 dB pre-07:00 deliveries.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="ftr">Arrow Keys / Spacebar to navigate slides | Press F11 for full screen | Click "Open 3D PyVRP Map" anytime for the live 3D Zurich demo</footer>
+
+  <script>
+    const HUBS = {
+      inner_city: { annual_fixed_chf: 731142.0, sublease_net_annual_chf: 471955.0 },
+      city_edge: { annual_fixed_chf: 649790.0, sublease_net_annual_chf: 0.0 }
+    };
+
+    function computeDeckTCO(opts) {
+      const daily_vol = opts.daily_vol ?? 1200;
+      const drop_size = opts.drop_size ?? 2.20;
+      const wage = opts.wage ?? 36.51;
+      const stem_km = 50.0;
+      const congestion_pct = opts.congestion_pct ?? 0.0728;
+      const hub_mode = opts.hub_mode ?? "inner_city";
+      const assumed_main_haul = opts.assumed_main_haul ?? 18.0;
+      const wf = wage / 36.51;
+      const op_days = 300.0;
+
+      const road_drop = Math.max(1.0, Math.min(2.2, drop_size * 0.73));
+      const road_pal = Math.min(15.0, Math.max(6.0, 8.1 * road_drop));
+      const road_km = 2.0 * stem_km + 18.0;
+      const road_h = (2.0 * stem_km / 72.0) + (18.0 / 16.0) + 0.45 + ((road_pal / road_drop) * 0.295) + 0.40;
+      const road_eup = (((road_km * 1.36 + road_h * 90.92) * 1.075 + 0.46 * 90.92 * 0.50) * (1.0 + 0.08 + congestion_pct)) / road_pal;
+
+      const consol = 5.20 * (0.62 + 0.38 * wf);
+      const unload = 1.73 * (0.65 + 0.35 * wf);
+      const staging = 3.60 * (0.58 + 0.42 * wf);
+      const chilled = (unload + staging) * 0.20 * 0.375;
+      const cfg = HUBS[hub_mode];
+      const space = cfg.annual_fixed_chf / (daily_vol * op_days);
+
+      const bike_share = hub_mode === "inner_city" ? 0.28 : 0.08;
+      const van_share = 1.0 - bike_share;
+      const van_hr = 27.02 + 42.00 * wf;
+      const van_load = Math.min(3.0, Math.max(1.4, 1.18 * drop_size));
+      const van_stops = van_load / drop_size;
+      const van_km = (hub_mode === "inner_city" ? 6.2 : 13.0) + Math.max(0.5, van_stops) * (hub_mode === "inner_city" ? 1.25 : 1.75);
+      const van_h = 0.13 + (van_km / (hub_mode === "inner_city" ? 19.5 : 21.0)) + (van_stops * 0.14) + (0.03 * van_load);
+      const van_cost = (van_km * 0.48 + van_h * van_hr) / van_load;
+
+      const bike_km = hub_mode === "inner_city" ? 4.2 : 8.6;
+      const bike_stops = Math.max(1.0, 1.0 / Math.min(1.0, drop_size));
+      const bike_h = 0.07 + (bike_km / 18.0) + (bike_stops * 0.13);
+      const bike_cost = bike_km * 0.18 + bike_h * (3.60 + wage * 1.10);
+
+      const cst_gross = consol + unload + staging + chilled + space + van_share * van_cost + bike_share * bike_cost + 4.15 * wf + 1.25;
+      const max_mh_gross = road_eup - cst_gross;
+      const sublease = cfg.sublease_net_annual_chf / (daily_vol * op_days);
+      const net_parity = (max_mh_gross + sublease + 2.02) - assumed_main_haul;
+      const comm_return = net_parity + 8.45;
+      const annual_comm_m = (comm_return * daily_vol * op_days) / 1e6;
+
+      const g_drop = Math.max(1.0, Math.min(2.0, drop_size * 0.66));
+      const g_pal = Math.min(13.5, Math.max(6.0, 8.1 * g_drop));
+      const g_h = (2.0 * stem_km / 72.0) + (18.0 / 16.0) + 0.45 + ((g_pal / g_drop) * 0.295) + 0.40;
+      const g_road = (((road_km * 1.36 + g_h * 90.92) * 1.11 + 45.46) * (1.0 + 0.08 + congestion_pct)) / g_pal;
+      const g_cst = consol + unload + staging + ((unload + staging) * 0.20 * 0.55) + space + van_cost + 6.45 * wf + 1.65;
+      const gastro_return = (g_road - g_cst - assumed_main_haul) + 2.00 + 6.00;
+
+      const r2 = v => Math.round(v * 100) / 100;
+      return {
+        road: r2(road_eup),
+        cst: r2(cst_gross),
+        net_parity: r2(net_parity),
+        comm_return: r2(comm_return),
+        gastro_return: r2(gastro_return),
+        annual_comm_m: r2(annual_comm_m)
+      };
+    }
+
+    if (typeof module !== "undefined" && module.exports) {
+      module.exports = { computeDeckTCO };
+    }
+
+    if (typeof document !== "undefined") {
+      // Point 3D map links to relative /map3d.html when served by uvicorn
+      const mapHref = window.location.protocol.startsWith("http") ? "map3d.html" : "http://127.0.0.1:8650/map3d.html";
+      document.querySelectorAll(".js-map3d-link").forEach(a => { a.href = mapHref; });
+
+      const slides = Array.from(document.querySelectorAll(".slide"));
+      let cur = 0;
+      function show(i) {
+        cur = Math.max(0, Math.min(slides.length - 1, i));
+        slides.forEach((s, idx) => s.classList.toggle("active", idx === cur));
+        document.getElementById("counter").textContent = `${cur + 1} / ${slides.length}`;
+        document.getElementById("progFill").style.width = `${((cur + 1) / slides.length) * 100}%`;
+      }
+      document.getElementById("btnPrev").onclick = () => show(cur - 1);
+      document.getElementById("btnNext").onclick = () => show(cur + 1);
+      document.addEventListener("keydown", e => {
+        if (e.key === "ArrowRight" || e.key === " ") show(cur + 1);
+        if (e.key === "ArrowLeft") show(cur - 1);
+      });
+
+      const st = { drop_size: 2.2, assumed_main_haul: 18, wage: 36.51, congestion_pct: 0.0728, hub_mode: "inner_city" };
+      function refresh() {
+        const r = computeDeckTCO(st);
+        const set = (id, val, cls) => {
+          const el = document.getElementById(id);
+          el.textContent = val;
+          if (cls) el.className = `big ${cls}`;
+        };
+        set("oGastro", `${r.gastro_return >= 0 ? "+" : ""}CHF ${r.gastro_return.toFixed(2)}`, r.gastro_return >= 0 ? "green" : "rose");
+        set("oComm", `${r.comm_return >= 0 ? "+" : ""}CHF ${r.comm_return.toFixed(2)}`, r.comm_return >= 0 ? "green" : "rose");
+        set("oNet", `${r.net_parity >= 0 ? "+" : ""}CHF ${r.net_parity.toFixed(2)}`, r.net_parity >= 0 ? "cyan" : "rose");
+        set("oAnnual", `CHF ${r.annual_comm_m.toFixed(2)}M`, "cyan");
+
+        const baseV = r.net_parity;
+        const rows = [
+          { lbl: "Drop Size (3.5 vs 1.2)", lo: computeDeckTCO({ ...st, drop_size: 3.5 }).net_parity, hi: computeDeckTCO({ ...st, drop_size: 1.2 }).net_parity },
+          { lbl: "Tunnel Fee (25 vs 12)", lo: computeDeckTCO({ ...st, assumed_main_haul: 25 }).net_parity, hi: computeDeckTCO({ ...st, assumed_main_haul: 12 }).net_parity },
+          { lbl: "Wage (50 vs 30/h)", lo: computeDeckTCO({ ...st, wage: 50 }).net_parity, hi: computeDeckTCO({ ...st, wage: 30 }).net_parity },
+          { lbl: "Hub (Edge vs Inner)", lo: computeDeckTCO({ ...st, hub_mode: "city_edge" }).net_parity, hi: computeDeckTCO({ ...st, hub_mode: "inner_city" }).net_parity },
+          { lbl: "Congestion (7% vs 25%)", lo: computeDeckTCO({ ...st, congestion_pct: 0.0728 }).net_parity, hi: computeDeckTCO({ ...st, congestion_pct: 0.25 }).net_parity }
+        ];
+        const tx = v => 150 + ((Math.max(-5, Math.min(45, v)) + 5) / 50) * 290;
+        const bx = tx(baseV);
+        let html = `<line x1="${bx}" y1="6" x2="${bx}" y2="136" stroke="#e2e8f0" stroke-dasharray="3 3"/>`;
+        rows.forEach((it, idx) => {
+          const y = 10 + idx * 25;
+          const xLo = tx(Math.min(it.lo, it.hi)), xHi = tx(Math.max(it.lo, it.hi));
+          html += `<text x="2" y="${y + 14}" fill="#e2e8f0" font-size="11" font-weight="600">${it.lbl}</text>`;
+          if (xLo < bx) html += `<rect x="${xLo}" y="${y + 3}" width="${Math.max(1, bx - xLo)}" height="15" fill="#f43f5e" rx="3"/>`;
+          if (xHi > bx) html += `<rect x="${bx}" y="${y + 3}" width="${Math.max(1, xHi - bx)}" height="15" fill="#10b981" rx="3"/>`;
+          html += `<text x="${xHi + 5}" y="${y + 14}" fill="#6ee7b7" font-size="10.5" font-weight="700">+${Math.max(it.lo, it.hi).toFixed(1)}</text>`;
+        });
+        html += `<text x="${bx - 36}" y="150" fill="#94a3b8" font-size="10">Base: +${baseV.toFixed(2)} CHF</text>`;
+        document.getElementById("svgDeckTornado").innerHTML = html;
+      }
+
+      const hook = (id, outId, key, fn, mult = 1) => {
+        const el = document.getElementById(id);
+        el.addEventListener("input", () => {
+          st[key] = parseFloat(el.value) * mult;
+          document.getElementById(outId).textContent = fn(parseFloat(el.value));
+          refresh();
+        });
+      };
+      hook("sDrop", "dDrop", "drop_size", v => `${v.toFixed(2)} EUP`);
+      hook("sMh", "dMh", "assumed_main_haul", v => `CHF ${v}`);
+      hook("sWage", "dWage", "wage", v => `CHF ${v.toFixed(2)}/h`);
+      hook("sCong", "dCong", "congestion_pct", v => `${v.toFixed(1)}%`, 0.01);
+
+      document.getElementById("sBtnInner").onclick = () => {
+        st.hub_mode = "inner_city";
+        document.getElementById("sBtnInner").classList.add("cta");
+        document.getElementById("sBtnEdge").classList.remove("cta");
+        refresh();
+      };
+      document.getElementById("sBtnEdge").onclick = () => {
+        st.hub_mode = "city_edge";
+        document.getElementById("sBtnEdge").classList.add("cta");
+        document.getElementById("sBtnInner").classList.remove("cta");
+        refresh();
+      };
+      refresh();
+    }
+  </script>
+</body>
+</html>

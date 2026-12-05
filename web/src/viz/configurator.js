@@ -16,7 +16,7 @@ import { graphData, defaultDesign, runDesign, planTrips, termValue, planHours } 
 import { createNetMap, createClock, KIND_TOKEN, KIND_LABEL, TYPE_TOKENS, CARRIER_TOKENS, window2, esc, money } from './netmap.js';
 
 const CHEAP_X = 10;                       // the second pre-computed scenario: main haul at CHF 10 per pallet
-const FALLBACK = { max_depots: 4, budget_chf: 3000000, horizon_years: 10, price_discount: 0.1, runtime_s: 3, mainhaul_price_chf_eup: 25 };
+const FALLBACK = { max_depots: 1, budget_chf: 3000000, horizon_years: 10, price_discount: 0.1, runtime_s: 3, mainhaul_price_chf_eup: 25 };
 const short = s => String(s).replace('Hub Zürich ', '');
 const segShort = s => s.label.split('→')[0].trim();
 
@@ -57,6 +57,7 @@ export async function initConfigurator(root) {
     sites: new Set(net.depots.map(d => d.id)), custom: [],
     segments: new Set(G.segments.map(s => s.id)), types: new Set(TYPES.map(t => t.id)), carriers: new Set(CARRIERS.map(c => c.id)),
     max_depots: FALLBACK.max_depots, budget_chf: FALLBACK.budget_chf, horizon_years: FALLBACK.horizon_years, price_discount: FALLBACK.price_discount,
+    road_uplift: 0, carbon_chf_t: 0, reprice: false, reference: null, tour: null,
     premiums: {}, exact: false, mainhaulOverride: null, baseX: FALLBACK.mainhaul_price_chf_eup,
     // customer selection: filters (district, window, size) and per-customer overrides set by hand
     districts: new Set(DISTRICTS), win: '', eupMin: 0, eupMax: EUP_MAX, excluded: new Set(), required: new Set(), boxMode: false, brush: 'exclude', search: '',
@@ -70,6 +71,7 @@ export async function initConfigurator(root) {
     max_depots: S.max_depots, budget_chf: S.budget_chf, horizon_years: S.horizon_years, price_discount: S.price_discount, runtime_s: S.defaults?.runtime_s ?? FALLBACK.runtime_s,
     ...(S.exact ? { exact_depots: S.max_depots } : {}),
     ...(S.objective === 'volume' ? { objective: 'volume' } : {}),
+    road_uplift: S.road_uplift, carbon_chf_t: S.carbon_chf_t, reprice: S.reprice,
     ...premiumOptions(),
     ...selectionOf(),
   });
@@ -114,6 +116,7 @@ export async function initConfigurator(root) {
     S.types = new Set(p.customer_types || TYPES.map(t => t.id));
     S.carriers = new Set(p.carriers || CARRIERS.map(c => c.id));
     S.sites = new Set(net.depots.map(d => d.id)); S.custom = [];
+    S.road_uplift = 0; S.carbon_chf_t = 0; S.reprice = false;
     S.premiums = {}; S.exact = false; S.objective = 'profit'; S.mainhaulOverride = null; S.baseX = p.mainhaul_price_chf_eup ?? FALLBACK.mainhaul_price_chf_eup;
     S.districts = new Set(DISTRICTS); S.win = ''; S.eupMin = 0; S.eupMax = EUP_MAX; S.excluded = new Set(); S.required = new Set();
     S.defaults = { runtime_s: p.runtime_s ?? FALLBACK.runtime_s, key: null };
@@ -200,6 +203,16 @@ export async function initConfigurator(root) {
     canvas.addEventListener('pointercancel', () => { start = null; rect.hidden = true; if (!S.boxMode) city.map.dragPan.enable(); }, true);
   }
 
+  function selectTour(index) {
+    S.tour = index;
+    const route = S.result?.best.routes[index];
+    const output = $('#tour-detail', resultEl);
+    if (output) output.textContent = route ? `${route.label} · ${fmt(route.eup, 2)} pallets · quoted ${chf(route.revenue / route.eup)}/pallet · attributable cost ${chf(route.attributable_cost)} · break-even quote ${chf(route.attributable_cost / route.eup)}/pallet · contribution ${chf(route.contribution)} before shared rent and capital.` : '';
+    const select = $('#tour-choice', resultEl);
+    if (select) select.value = index == null ? '' : String(index);
+    drawMap();
+  }
+
   function drawMap() {
     const showPlan = S.result && !dirty() && S.show !== 'inputs';
     clear(legendEl); clear(hud);
@@ -236,7 +249,8 @@ export async function initConfigurator(root) {
       depotNote: d => (opened.has(d.id) ? `opened by the solver · ${fmt(opened.get(d.id).eup, 0)} pallets a day` : 'offered, not opened'),
       columns: d => (opened.has(d.id) ? { h: 90 + 330 * (opened.get(d.id).eup || 0) / maxEup, color: tokens().accent } : null),
       extraDepots: S.custom,
-      routes: trips ? { trips, color: t => cssVar(carrierVar(carrierOf(t.route))), op: 0.8 } : null, clock: true,
+      onRoute: S.show === 'best' ? selectTour : null,
+      routes: trips ? { trips: trips.filter(t => S.show !== 'best' || S.tour == null || t.ri === S.tour), color: t => cssVar(carrierVar(carrierOf(t.route))), op: 0.8 } : null, clock: true,
       markers: plan.depots.map(d => ({ lon: d.lon, lat: d.lat, text: `${short(d.name)} · ${fmt(d.eup, 0)} pal/day`, cls: 'map-chip--hub' })),
     });
     const used = new Set((plan.routes || []).map(carrierOf));
@@ -296,7 +310,7 @@ export async function initConfigurator(root) {
       return g;
     };
 
-    const g0 = group('Scenario', 'Both are pre-computed; every other change is solved on demand.');
+    const g0 = group('Scenario', 'Start with one warehouse. Compare a cheaper funicular fee or adjust the market prices below.');
     const tabs = html('div', { class: 'tabs tabs--sm cfg-scen', role: 'tablist', 'aria-label': 'Main-haul price' }, g0);
     for (const [cheap, label] of [[false, `Base scenario (CST main haul CHF ${S.baseX != null ? fmt(S.baseX, 0) : '…'}/pallet)`], [true, `Cheaper main haul (CHF ${CHEAP_X})`]]) {
       html('button', { type: 'button', role: 'tab', 'aria-selected': String(cheap ? isCheap() : S.mainhaulOverride == null), text: label, disabled: !!S.running,
@@ -321,9 +335,14 @@ export async function initConfigurator(root) {
       const w = html('label', { class: 'cfg-slider' }, gp);
       const head = html('span', { class: 'cfg-slider__h', html: `<span>${label}</span><b class="num">${show(S[key])}</b>` }, w);
       const input = html('input', { class: 'slider', type: 'range', min, max, step, value: S[key] }, w);
-      input.addEventListener('input', () => { S[key] = Number(input.value); $('b', head).textContent = show(S[key]); });
+      input.addEventListener('input', () => { S[key] = Number(input.value); previewPrices(); $('b', head).textContent = show(S[key]); });
       input.addEventListener('change', () => changed(false));
     };
+    slider('Direct-road cost increase', 'road_uplift', 0, 1, 0.05, v => fmt(v * 100) + '%');
+    slider('Additional carbon price', 'carbon_chf_t', 0, 1000, 25, v => chf(v, 0) + ' / tCO₂e');
+    check(gp, S.reprice, 'Reprice shipper quotes against the road benchmark', on => { S.reprice = on; changed(false); });
+    html('p', { class: 'cfg-hint', id: 'price-preview', 'aria-live': 'polite' }, gp);
+    previewPrices();
     slider('Warehouses', 'max_depots', 1, 6, 1, v => (S.exact ? `exactly ${fmt(v)}` : `at most ${fmt(v)}`));
     const obj = html('div', { class: 'tabs tabs--sm', role: 'tablist', 'aria-label': 'Objective' }, gp);
     for (const [val, label] of [['profit', 'Max profit (operator)'], ['volume', 'Max volume (CST: fill the funicular)']]) {
@@ -350,10 +369,19 @@ export async function initConfigurator(root) {
     html('p', { class: 'cfg-hint', text: 'Shippers, customer types and carriers are chosen in the ranked tables next to the map.' }, gp);
 
     const run = html('div', { class: 'cfg-run' }, ctl);
-    html('button', { class: 'btn cfg-run__go', type: 'button', text: S.running ? 'Optimising…' : 'Optimise', disabled: !!S.running || !valid(), onclick: optimise }, run);
+    html('button', { class: 'btn cfg-run__go', type: 'button', text: S.running ? 'Optimising…' : 'Run search', disabled: !!S.running || !valid(), onclick: optimise }, run);
     html('button', { class: 'btn btn--ghost btn--sm cfg-run__reset', type: 'button', text: 'Reset to base scenario', disabled: !!S.running || !S.defaults || (isDefault() && S.mainhaulOverride == null),
       onclick: () => { defaultDesign().then(D => { adopt(D); setResult(D); }).catch(() => {}); } }, run);
     if (!valid()) html('p', { class: 'cfg-hint', text: 'Pick a first-section CST hub, one shipper, one customer type, one carrier and one customer.' }, run);
+  }
+
+  function previewPrices() {
+    const el = $('#price-preview', ctl), t = S.result?.deliverables?.tco;
+    if (!el || !t || t.road_base_per_eup == null) return;
+    const road = t.road_base_per_eup * (1 + S.road_uplift) + t.road_co2_per_eup * S.carbon_chf_t / 1000;
+    const carbonDelta = (S.carbon_chf_t - S.result.params.carbon_chf_t) * t.hub_co2_per_eup / 1000;
+    const ceiling = road - t.hub_chain_excl_mainhaul_per_eup - carbonDelta;
+    el.textContent = `Last completed tours at these prices · road ${chf(road)}/pallet · CST carbon charge ${chf(t.hub_co2_per_eup * S.carbon_chf_t / 1000)}/pallet · road-parity main haul ${chf(ceiling)}/pallet. Optimise to search again.`;
   }
 
   function changed(rebuild = true) {
@@ -368,6 +396,7 @@ export async function initConfigurator(root) {
   function status(error) {
     clear(statusEl);
     if (S.running) {
+      clearInterval(S.running.timer);
       const el = html('div', { class: 'cfg-status cfg-status--run', role: 'status' }, statusEl);
       html('span', { class: 'cfg-spin', 'aria-hidden': 'true' }, el);
       const t = html('span', { html: 'Solving… <b class="num">0:00</b> <span class="muted">A new configuration takes about 1–3 minutes: every tried set of warehouses is a full PyVRP run. The two scenarios are pre-computed.</span>' }, el);
@@ -417,6 +446,7 @@ export async function initConfigurator(root) {
   }
 
   function setResult(D, key = keyOf(requestOf()), scenario = 'base') {
+    S.tour = null;
     S.result = D; S.resultKey = key; S.resultScenario = scenario; S.show = 'best';
     controls(); status(); camera(); drawMap(); partners(); customersPanel(); results(); deliverables(); writeUrl();
   }
@@ -554,6 +584,9 @@ export async function initConfigurator(root) {
     if (S.required.size) o.r = [...S.required].map(id => idx.get(id)).filter(i => i != null);
     if (S.mainhaulOverride != null) o.m = S.mainhaulOverride;
     if (Object.keys(S.premiums).length) o.f = S.premiums;
+    if (S.road_uplift) o.ru = S.road_uplift;
+    if (S.carbon_chf_t) o.cp = S.carbon_chf_t;
+    if (S.reprice) o.rp = 1;
     if (S.exact) o.e = 1;
     if (S.objective === 'volume') o.v = 1;
     const p = [S.max_depots, S.budget_chf, S.horizon_years, S.price_discount];
@@ -578,6 +611,9 @@ export async function initConfigurator(root) {
       for (const i of o.r || []) if (G.customers[i]) S.required.add(G.customers[i].id);
       S.mainhaulOverride = o.m ?? (typeof o.x === 'number' ? o.x : (o.c ? CHEAP_X : null));
       S.premiums = Object.fromEntries(Object.entries(o.f || {}).filter(([id, rate]) => G.segments.some(s => s.id === id) && Number.isFinite(rate) && rate > 0));
+      S.road_uplift = Math.min(1, Math.max(0, Number(o.ru) || 0));
+      S.carbon_chf_t = Math.min(1000, Math.max(0, Number(o.cp) || 0));
+      S.reprice = !!o.rp;
       S.exact = !!o.e;
       S.objective = o.v ? 'volume' : 'profit';
       if (Array.isArray(o.p) && o.p.length === 4) [S.max_depots, S.budget_chf, S.horizon_years, S.price_discount] = o.p.map(Number);
@@ -664,13 +700,37 @@ export async function initConfigurator(root) {
     const p = D.params, dem = D.demand;
     const volume = p.objective === 'volume';
     html('h3', { text: 'Selected plan' }, resultEl);
-    html('p', { class: 'panel__sub', text: `${volume ? 'Volume' : 'Profit'} objective · ${p.exact_depots ? 'exactly' : 'up to'} ${p.exact_depots || p.max_depots} sites · ${money(p.budget_chf)} budget · ${chf(p.mainhaul_price_chf_eup)} main haul per pallet · ${fmt(p.price_discount * 100)}% discount · ${p.horizon_years} years` }, resultEl);
+    html('p', { class: 'panel__sub', text: `${fmt(100 * (p.road_uplift || 0))}% road uplift · ${chf(p.carbon_chf_t || 0, 0)}/tCO₂e · ${p.reprice ? 'benchmark-linked' : 'fixed'} quotes · ${volume ? 'Volume' : 'Profit'} objective · ${p.exact_depots ? 'exactly' : 'up to'} ${p.exact_depots || p.max_depots} sites · ${money(p.budget_chf)} budget · ${chf(p.mainhaul_price_chf_eup)} main haul per pallet · ${fmt(p.price_discount * 100)}% discount · ${p.horizon_years} years` }, resultEl);
     let kp = html('dl', { class: 'cfg-kpis' }, resultEl);
     const k = (label, value, sub = '', key = false) => html('div', { class: key ? 'is-key' : '', html: `<dt>${label}</dt><dd class="num">${value}</dd><small>${sub}</small>` }, kp);
     k('Warehouses to open', fmt(best.depots.length), esc(best.depots.map(d => short(d.name)).join(', ')), true);
     k('Stops with deliveries', `${fmt(best.served)} / ${fmt(total)}`, 'any delivery in a customer time window');
     if (dem) k('Pallets delivered / offered', `${fmt(best.eup_per_day, 0)} / ${fmt(dem.offered_eup, 0)}`, `${fmt(100 * best.eup_per_day / dem.offered_eup, 1)}% of daily demand`);
     k('Daily profit', chf(best.profit_day, 0), `${fmt(best.routes.length)} driver shifts · ${fmt(best.distance_km, 0)} km`);
+    const t = D.deliverables.tco;
+    html('p', { class: 'lead', text: best.eup_per_day ? `${best.depots.map(d => short(d.name)).join(' + ')} serves ${fmt(best.eup_per_day, 1)} pallets/day. CST costs ${chf(t.hub_chain_excl_mainhaul_per_eup + p.mainhaul_price_chf_eup)}/pallet against ${chf(t.road_today_per_eup)} by road. Road parity allows ${chf(t.mainhaul_max_per_eup)} for the main haul.` : 'No deliveries at these prices. A per-pallet comparison requires delivered volume.' }, resultEl);
+    if (best.eup_per_day) {
+      html('p', { text: `Average time from goods ready to delivery · CST ${duration(t.lead_time_hub_min)} · estimated direct road ${duration(t.lead_time_road_min)}. The road estimate groups delivered drops by shipper and time window. Road windows ${t.road_on_time ? 'met' : 'missed'} in the estimate. Operator zero-profit fee ${chf(best.mainhaul_breakeven_per_eup)}/pallet.` }, resultEl);
+      const select = html('select', { id: 'tour-choice', 'aria-label': 'Inspect a tour' }, resultEl);
+      html('option', { value: '', text: 'Inspect a tour on the map' }, select);
+      best.routes.forEach((r, i) => html('option', { value: i, text: `Tour ${i + 1} · ${r.label} · ${fmt(r.eup, 1)} pallets` }, select));
+      select.onchange = () => { S.show = 'best'; selectTour(select.value === '' ? null : Number(select.value)); };
+      html('p', { id: 'tour-detail', 'aria-live': 'polite' }, resultEl);
+    }
+    if (S.reference) {
+      const ref = S.reference.best;
+      html('p', { class: 'note', text: `Pinned one-warehouse reference · ${ref.depots.map(d => short(d.name)).join(' + ')} · ${fmt(ref.eup_per_day, 1)} pallets · ${chf(ref.profit_day, 0)}/day. Change in profit ${chf(best.profit_day - ref.profit_day, 0)}/day.` }, resultEl);
+    }
+    const chosen = best.depots.map(d => d.id).sort().join('|');
+    const alternatives = D.iterations.flatMap(it => it.tried).filter(row => row.feasible && [...row.depots].sort().join('|') !== chosen);
+    alternatives.sort((a, b) => (volume && b.eup_per_day - a.eup_per_day) || b.profit_day - a.profit_day);
+    if (alternatives.length) {
+      const next = alternatives[0];
+      html('p', { class: 'note', text: `Runner-up among tested plans · ${next.depots.map(id => short(net.nodeById.get(id)?.name || id)).join(' + ')} · ${fmt(next.eup_per_day, 1)} pallets · ${chf(next.profit_day, 0)}/day.` }, resultEl);
+    }
+    if (best.eup_per_day && (best.profit_day < 0 || t.mainhaul_max_per_eup < p.mainhaul_price_chf_eup)) {
+      html('p', { class: 'note', text: `At these deliveries, road parity needs ${chf(Math.max(0, p.mainhaul_price_chf_eup - t.mainhaul_max_per_eup))}/pallet in savings. Operator break-even needs ${chf(Math.max(0, -best.profit_day / best.eup_per_day))}/pallet in extra revenue or savings.` }, resultEl);
+    }
     if (dem && volume) html('p', { class: 'note', text: `Volume mode offered every selected pallet to the routing solver. ${fmt(dem.eligible_unrouted_eup, 1)} pallets remain undelivered.` }, resultEl);
     if (dem && !volume) html('p', { class: 'note', text: `${fmt(dem.screened_eup, 1)} pallets screened out before routing because their price did not cover ${chf(dem.handling_and_mainhaul_per_eup)} per pallet in handling and main haul. A further ${fmt(dem.eligible_unrouted_eup, 1)} eligible pallets were left off the selected tours.` }, resultEl);
     for (const d of best.depots) {
@@ -706,10 +766,10 @@ export async function initConfigurator(root) {
     html('summary', { text: 'Financial metrics and depot comparisons' }, details);
     kp = html('dl', { class: 'cfg-kpis' }, details);
     k('Revenue per day', chf(best.revenue_day, 0));
-    k('Break-even main haul', chf(best.mainhaul_breakeven_per_eup), 'per delivered pallet at the quoted shipper prices');
+    k('Operator zero-profit fee', chf(best.mainhaul_breakeven_per_eup), 'per delivered pallet at the quoted shipper prices');
     html('p', { class: 'small muted', text: `${D.shippers.length} shippers · ${p.carriers?.length || 0} carriers · ${p.candidates} candidate sites · ${p.require_customers} must-serve selections. Tours enforce stop windows, payload, refrigeration and a nine-hour shift. Volume and fit-out capacity are scenario assumptions. Every design requires a first-section hub. The search tests one additional site at a time.` }, details);
     if (D.shippers.some(id => id.startsWith('retail_zurich:'))) {
-      html('p', { class: 'small muted', text: 'Retail assumption for this configurator: deliveries 04:00–07:00 with 30 minutes per stop, subject to local access times. The direct-road price benchmark uses the original case window of 05:00–10:00 and 10–20 minutes per stop.' }, details);
+      html('p', { class: 'small muted', text: 'Retail assumption for this configurator: deliveries 04:00–07:00 with 30 minutes per stop, subject to local access times. The initial shipper quote uses the original case window of 05:00–10:00 and 10–20 minutes per stop.' }, details);
     }
     k('Investment', money(best.capex_chf), `budget ${money(D.params?.budget_chf)}`);
     k('Payback', best.payback_years != null ? `${fmt(best.payback_years, 1)} years` : 'none', best.payback_years != null ? 'investment ÷ annual operating cash flow' : 'the plan loses money at these inputs');
@@ -719,7 +779,7 @@ export async function initConfigurator(root) {
     const grid = html('div', { class: 'cfg-cols' }, details);
     const pl = html('div', { class: 'panel cfg-pl' }, grid);
     html('div', { class: 'panel__head', html: '<h3>Profit and loss per day</h3>' }, pl).appendChild(originTag('live', 'objective terms'));
-    const terms = G.objective?.terms || [], max = Math.max(1, ...terms.map(t => Math.abs(termValue(best, t.key) || 0)));
+    const terms = [...(G.objective?.terms || []), { key: 'carbon', sign: '−', label: 'Additional carbon cost' }], max = Math.max(1, ...terms.map(t => Math.abs(termValue(best, t.key) || 0)));
     const tb = html('table', { class: 'pp-table cfg-table' }, pl);
     html('tr', { html: `<th>Term</th><th></th><th>Optimised</th>${base ? '<th>Baseline</th>' : ''}` }, tb);
     for (const t of terms) {
@@ -736,6 +796,14 @@ export async function initConfigurator(root) {
     const name = id => short(net.nodeById.get(id)?.name || S.custom.find(c => c.id === id)?.name || id);
     html('p', { class: 'panel__sub', text: `${fmt(its.reduce((s, it) => s + it.tried.length, 0))} configurations in ${fmt(its.length)} round${its.length === 1 ? '' : 's'}. The search starts with one first-section hub and tests affordable additions. Feasible plans are ranked by ${volume ? 'pallets, then profit' : 'daily profit'}. Each depot has its own modeled carrier fleet.` }, log);
     const wrap = html('div', { class: 'cfg-log__scroll' }, log);
+    const locationRows = its.flatMap(it => it.tried).filter(t => t.feasible && t.eup_per_day > 0);
+    const siteTable = html('table', { class: 'pp-table cfg-table' }, wrap);
+    html('tr', { html: '<th>Best tested setup</th><th>Rent/day</th><th>Shifts</th><th>km</th><th>Pallets</th><th>CHF/pallet</th><th>Transit</th>' }, siteTable);
+    for (const [label, central] of [['Edge sites only', false], ['Includes a city-centre site', true]]) {
+      const row = locationRows.filter(t => t.locations?.includes('city centre') === central)
+        .sort((a, b) => (volume && b.eup_per_day - a.eup_per_day) || b.profit_day - a.profit_day)[0];
+      html('tr', { html: row ? `<td>${label}<small>${row.depots.map(id => esc(name(id))).join(' + ')}</small></td><td>${chf(row.rent_day, 0)}</td><td>${row.shifts}</td><td>${fmt(row.km)}</td><td>${fmt(row.eup_per_day, 1)}</td><td>${chf(row.cost_per_eup)}</td><td>${duration(row.minutes)}</td>` : `<td>${label}</td><td colspan="6">No feasible delivery plan tested in this selection.</td>` }, siteTable);
+    }
     const lt = html('table', { class: 'pp-table cfg-table' }, wrap);
     html('tr', { html: '<th>Round</th><th>Warehouses</th><th>Pallets/day</th><th>Profit/day</th><th></th>' }, lt);
     for (const it of its) {
@@ -778,7 +846,7 @@ export async function initConfigurator(root) {
     for (const [label, v] of Object.entries(o.vehicles || {})) html('tr', { html: `<td>${esc(label)}</td><td class="n">${fmt(v.vehicles)}</td><td class="n">${fmt(v.trips)}</td><td class="n">${fmt(v.km, 0)}</td><td class="n">${fmt(v.hours, 0)}</td>` }, vt);
     kv(c2, [['Drivers', fmt(o.drivers)], ['First departure', clock(o.first_departure_h)], ['Last return', clock(o.last_return_h)],
       ['Hub staff', `${fmt(o.hub_staff_hours, 0)} h${o.hub_staff_fte_shifts != null ? ` · ${fmt(o.hub_staff_fte_shifts)} shifts` : ''}`]]);
-    const wins = [...new Set((D.segments || G.segments).filter(s => S.segments.has(s.id)).map(s => window2(s.window)))];
+    const wins = [...new Set(G.customers.filter(c => D.best.assignment[c.id]).map(c => window2(c.window)))];
     html('p', { class: 'small muted', text: `Delivery windows served: ${wins.join(', ')}. ${o.shifts || ''}` }, c2);
 
     // 3 revenue hypotheses
@@ -822,12 +890,17 @@ export async function initConfigurator(root) {
   try {
     const D = await defaultDesign();
     adopt(D);
+    S.reference = D;
     if (readUrl() && !(isDefault() && S.mainhaulOverride == null)) {
       // a shared configuration: show its inputs over the base result and solve it
       S.result = D; S.resultKey = keyOf({}); S.resultScenario = 'base'; S.show = 'inputs';
       results(); deliverables();
       optimise();
-    } else setResult(D);
+    } else {
+      S.show = 'inputs';
+      controls(); drawMap(); customersPanel(); partners();
+      resultEl.textContent = 'Run the one-warehouse reference or change the selections above.';
+    }
   } catch (err) {
     clear(resultEl);
     status(`The design API did not answer (${err.message}). You can still set the options and press Optimise.`);

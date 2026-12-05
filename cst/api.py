@@ -281,7 +281,7 @@ def scenario_case_route(case_id: str, req: ZurichRouteRequest):
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"{case_id.replace('/', '_')}_{key}.json"
     if cache.exists():
-        return {**json.loads(cache.read_text()), "cached": True}
+        return {**json.loads(cache.read_text(encoding="utf-8")), "cached": True}
     depot, stops = scenario.routing_instance(con, ship, bundle=req.bundle)
     fleet = routing.fleet_from_inputs(I, req.fleet, shift=(4.0, 16.0), max_shift_h=9.0)
     r = routing.solve(depot, stops, fleet, runtime_s=req.runtime_s, seed=req.seed)
@@ -318,7 +318,7 @@ def scenario_case_hubs(case_id: str, req: HubRequest):
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"hubs_{case_id}_{key}.json"
     if cache.exists():
-        return {**json.loads(cache.read_text()), "cached": True}
+        return {**json.loads(cache.read_text(encoding="utf-8")), "cached": True}
     out = scenario.hub_options(I, con, case_id, fleet, runtime_s=req.runtime_s, hub_ids=req.hubs)
     RUNS.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(out))
@@ -350,7 +350,7 @@ def scenario_case_microhubs(case_id: str, req: MicrohubRequest):
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"micro_{case_id}_{key}.json"
     if cache.exists():
-        return {**json.loads(cache.read_text()), "cached": True}
+        return {**json.loads(cache.read_text(encoding="utf-8")), "cached": True}
     try:
         out = scenario.microhubs(I, con, case_id, req.cst_hub, req.microhubs, direct_fleet=req.direct_fleet,
                                  hour=req.hour, runtime_s=req.runtime_s)
@@ -420,7 +420,7 @@ def compare(case_id: str, req: CompareRequest):
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"compare_{case_id}_{key}.json"
     if cache.exists():
-        return {**json.loads(cache.read_text()), "cached": True}
+        return {**json.loads(cache.read_text(encoding="utf-8")), "cached": True}
     out = scenario.compare_options(I, con, case_id, shippers=req.shippers, road_fleet=req.road_fleet, cst_fleet=req.cst_fleet,
                                    hubs=req.hubs, runtime_s=req.runtime_s, hour=req.hour)
     RUNS.mkdir(parents=True, exist_ok=True)
@@ -442,7 +442,7 @@ def scenario_case_bundling(case_id: str, req: BundlingRequest):
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"bundling_{case_id}_{key}.json"
     if cache.exists():
-        return {**json.loads(cache.read_text()), "cached": True}
+        return {**json.loads(cache.read_text(encoding="utf-8")), "cached": True}
     out = scenario.bundling(I, con, case_id, fleet_ids=req.fleet, runtime_s=req.runtime_s)
     RUNS.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(out))
@@ -526,6 +526,9 @@ def graph_view(shippers: str | None = None, k: int = 4):
 
 
 class DesignRequest(BaseModel):
+    road_uplift: float = Field(0, ge=0, le=1)
+    carbon_chf_t: float = Field(0, ge=0, le=1000)
+    reprice: bool = False
     shippers: list[str] | None = None
     vehicles: dict[str, int] | None = None
     candidate_ids: list[str] | None = None
@@ -559,11 +562,11 @@ def network_design(req: DesignRequest):
         request_data.pop("exact_depots")
     if req.objective == "profit":
         request_data.pop("objective")                      # keeps the pre-computed default's cache key
-    key = hashlib.sha256(json.dumps(["payer-and-stop-contribution-v2", request_data, sorted(I.params.items()), _data_version], sort_keys=True,
+    key = hashlib.sha256(json.dumps(["matched-deliveries-carbon-v2", request_data, sorted(I.params.items()), _data_version], sort_keys=True,
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"design_{key}.json"
     if cache.exists():
-        return {**json.loads(cache.read_text()), "cached": True}
+        return {**json.loads(cache.read_text(encoding="utf-8")), "cached": True}
     unknown = [k for k in req.overrides if k not in I.params]
     if unknown:
         raise HTTPException(422, f"unknown parameter(s): {unknown}")
@@ -580,6 +583,7 @@ def network_design(req: DesignRequest):
 
 def _design_call(I, con, req: "DesignRequest") -> dict:
     return design.design(I, con, shippers=req.shippers, vehicles=req.vehicles, candidate_ids=req.candidate_ids,
+                        road_uplift=req.road_uplift, carbon_chf_t=req.carbon_chf_t, reprice=req.reprice,
                         max_depots=req.max_depots, exact_depots=req.exact_depots, budget_chf=req.budget_chf, horizon_years=req.horizon_years,
                         price_discount=req.price_discount, runtime_s=req.runtime_s, segment_overrides=req.segment_overrides,
                         carriers=req.carriers, customer_types=req.customer_types,
@@ -597,5 +601,14 @@ def rebuild():
     return {"ok": True}
 
 
+class FreshStatic(StaticFiles):
+    """Static files that the browser must revalidate, so an edited page or module is never served stale from its cache."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 if WEB.exists():
-    app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
+    app.mount("/", FreshStatic(directory=WEB, html=True), name="web")

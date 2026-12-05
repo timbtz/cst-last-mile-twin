@@ -6,14 +6,16 @@ import { $, $$, html, originLegend } from './lib/dom.js';
 import { initTheme } from './lib/theme.js';
 import { initState, state } from './lib/state.js';
 import { initHero } from './viz/hero.js';
-import { initHeroMap } from './viz/hero-map.js';
+import { initBakeryMetrics, initHeroMap } from './viz/hero-map.js';
 import { initSystem } from './viz/system.js';
 import { initConfigurator } from './viz/configurator.js';
+import { initCityDemand } from './viz/city-demand.js';
 import { initGivens } from './viz/givens.js';
 import { initCase } from './viz/case.js';
 import { initDerive } from './viz/derive.js';
 import { initQuestions } from './viz/questions.js';
 import { initOperations } from './viz/operations.js';
+import { initWarehouseEconomics } from './viz/warehouse-economics.js';
 import { initPitch, pitchBundling } from './viz/pitch.js';
 import { initPilot } from './viz/pilot.js';
 import { initClock } from './viz/clock.js';
@@ -112,7 +114,16 @@ async function boot() {
     fail('#top', new Error(`model API not reachable (${err.message}). Start it with: uv run uvicorn cst.api:app --port 8650`));
   }
   if (!state.meta) return;
-  initHeroMap($('#top')).catch(err => fail('#top', err));
+  initCityDemand($('#city-demand'), state.meta.parameters).catch(err => fail('#city-demand', err));
+  initBakeryMetrics();
+  const replay = $('#local-tour-replay');
+  const startReplay = () => {
+    if (!replay.open) return;
+    replay.removeEventListener('toggle', startReplay);
+    initHeroMap(replay).catch(err => fail('#local-tour-replay', err));
+  };
+  replay.addEventListener('toggle', startReplay);
+  startReplay();
   originLegend($('#origin-legend'));
   // The Switzerland network (road, rail, funicular) is context: it starts when its <details> is opened.
   const net = $('#network');
@@ -127,13 +138,14 @@ async function boot() {
   lazy('#constraints', initClock);
   lazy('#constraints', initConstraints);
   lazy('#constraints', initVehicleMatrix);
-  lazy('#formulas', initDerive);
+  lazy('#economics', initDerive);
   lazy('#model', initModel);
   lazy('#cost', initCost);
   lazy('#routing', initRouting);
   lazy('#questions', initQuestions);
   lazy('#operations', initOperations);
   initPitch();
+  lazy('#warehouse-economics', initWarehouseEconomics);
   initPilot($('#pilot'));
   lazy('#pitch-bundle', pitchBundling);
   lazy('#verdict', initVerdict);
