@@ -61,17 +61,17 @@
         <div><span>02</span><p style="margin:0"><b>How</b> do we deliver it from a city hub?</p></div>
         <div><span>03</span><p style="margin:0"><b>What</b> may the tunnel cost per pallet?</p></div>
       </div>
-      <div class="src">CST case handbook, START Hack 2026. Both chains start at the consolidation hub in <span data-v="consolidation.name" data-f="text"></span>.</div>
+      <div class="src">CST case handbook, START Hack 2026. Both chains serve the same stops in the same windows.</div>
     </div></div>
   </section>
 
   <!-- 02 -->
   <section class="chapter" id="c2" data-chapter="Today">
-    <div class="chapter__head"><div class="mono chapter__no">02 · Today</div><h2>Every pallet rides a truck for 70 km.</h2></div>
+    <div class="chapter__head"><div class="mono chapter__no">02 · Today</div><h2>Every pallet rides a truck into the city.</h2></div>
     <div class="step" data-step="today-routes"><div class="card">
       <div class="mono">Status quo</div>
       <h3><span data-v="road.trucks" data-f="int"></span> truck shifts a day, each carrier on its own.</h3>
-      <p><b><span data-v="corridor_km" data-f="int"></span> km</b> over the A1, then the same three arteries into the city. Most arrive between 05:00 and 09:00, into the morning jam.</p>
+      <p>Freight arrives from four sides, half of it over the A1 from the west, then on the same arteries into the city. Most trucks arrive between 05:00 and 09:00, into the morning jam.</p>
       <div class="facts">
         <div><b data-v="road.cost_day" data-f="chf0"></b><span class="mono">total cost a day</span></div>
         <div><b data-v="road.per_eup" data-f="chf"></b><span class="mono">per pallet, hub to customer</span></div>
@@ -143,14 +143,44 @@
       </div>
       <div class="src">Capacity and speed: CST case data. Slower than a night truck, so the value has to come from volume, not speed.</div>
     </div></div>
+    <div class="step" data-step="streams"><div class="card">
+      <div class="mono">Where the freight comes from</div>
+      <h3>Four approaches, not one.</h3>
+      <p>The tunnel brings the west. Trucks from the other three sides unload at the first hub on the line instead of driving to every customer.</p>
+      <div id="streams" class="seglist"></div>
+      <div class="src">Shares estimated from heavy-vehicle counts on the approaches (ASTRA 2024), shifted west for palletised goods. Food retail follows each chain's distribution centre.</div>
+    </div></div>
+    <div class="step" data-step="candidates"><div class="card">
+      <div class="mono">Where the line can surface</div>
+      <h3><span data-v="hubs.candidates.length" data-f="int"></span> possible hubs. One line, no branches.</h3>
+      <p>A hub is a shaft down to the line. Goods enter at any hub and leave at the one nearest the customer, so every hub also feeds the others.</p>
+      <div class="facts">
+        <div><b data-v="hubs.screen.n" data-f="int"></b><span class="mono">lines of 1 to 4 hubs</span></div>
+        <div><b data-v="hubs.screen.routed" data-f="int"></b><span class="mono">routed in full with PyVRP</span></div>
+      </div>
+    </div></div>
+    <div class="step step--tall" data-step="search" data-scrub="0,1"><div class="card">
+      <div class="mono">The search · keep scrolling</div>
+      <h3>Every line, measured against the truck.</h3>
+      <div id="search" class="search"></div>
+      <div class="src">Truck cost for the same demand, less our city chain, is the margin. Divided by tunnel length it is what the line can pay per km. Highest wins.</div>
+    </div></div>
     <div class="step" data-step="hubs"><div class="card">
-      <div class="mono">Where the hub goes</div>
+      <div class="mono">The line we build</div>
       <h3 id="hub-title"></h3>
-      <p>Every extra hub needs its own tunnel link. Upside against the truck per pallet, tunnel included:</p>
+      <p id="hub-line"></p>
       <div id="hub-bars" style="margin-top:6px"></div>
     </div></div>
-  </section>
-
+    <div class="step" data-step="line"><div class="card">
+      <div class="mono">The line as a conveyor</div>
+      <h3>In at the edge, out next to the customer.</h3>
+      <p>Dots are coloured by the hub that serves them. Freight from the north-east crosses the city underground, not on the road.</p>
+      <div id="line-hubs" class="seglist"></div>
+      <div class="facts">
+        <div><b data-v="line.moved" data-f="int"></b><span class="mono">pallets a day change hubs underground</span></div>
+        <div><b data-v="line.peak_share" data-f="pct0"></b><span class="mono">of one direction's capacity, busiest section</span></div>
+      </div>
+    </div></div>
   <!-- 07 -->
   <section class="chapter" id="c7" data-chapter="Operations">
     <div class="chapter__head"><div class="mono chapter__no">07 · Operations</div><h2>A day of tours, solved.</h2></div>

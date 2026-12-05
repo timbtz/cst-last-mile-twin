@@ -26,3 +26,23 @@ def test_outbound_freight_becomes_pickup_only_stops():
     assert pickups and all(0 < s.pickup_eup <= pitch.OUT_CHUNK_EUP for s in pickups)
     assert math.isclose(sum(s.pickup_eup for s in stops), sum(s["eup_out"] for s in sites), rel_tol=1e-9)
     assert len({s.id for s in stops}) == len(stops)
+
+
+def test_every_site_has_an_approach_and_shares_hold():
+    sites, _ = pitch.build_sites()
+    pitch.assign_streams(sites)
+    ids = [t["id"] for t in pitch.STREAMS]
+    assert all(s["stream"] in ids for s in sites)
+    b2b = [s for s in sites if s["carrier"] == "b2b"]
+    total = sum(s["eup_in"] + s["eup_out"] for s in b2b)
+    for k, share in zip(ids, pitch.STREAM_SHARE["b2b"]):
+        got = sum(s["eup_in"] + s["eup_out"] for s in b2b if s["stream"] == k) / total
+        assert abs(got - share) < 0.06, (k, got)
+
+
+def test_the_tunnel_is_one_line_through_all_hubs():
+    origin, a, b, c = (47.38, 8.09), (47.37, 8.43), (47.39, 8.51), (47.41, 8.61)
+    length, order = pitch.tunnel_km(origin, [c, a, b])
+    assert order == [1, 2, 0]
+    straight = pitch.km(origin, a) + pitch.km(a, b) + pitch.km(b, c)
+    assert math.isclose(length, straight * pitch.TUNNEL_DETOUR, rel_tol=1e-9)

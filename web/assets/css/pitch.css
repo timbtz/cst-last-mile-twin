@@ -181,3 +181,16 @@ a { color: inherit; }
   html { scroll-behavior: auto; }
   .card, .hud, .clock { transition: none; }
 }
+
+/* the line search */
+.search { margin-top: 12px; }
+.search__no { color: var(--faint); }
+.search__name { margin-top: 4px; font-size: 17px; font-weight: 600; letter-spacing: -.02em; min-height: 2.5em; }
+.search dl { display: grid; grid-template-columns: 1fr auto; gap: 5px 14px; margin: 8px 0 0; font-size: 13.5px; color: var(--text-2); }
+.search dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+.search dd.bad { color: var(--road); }
+.search__k { display: flex; justify-content: space-between; align-items: baseline; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.search__k span { font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
+.search__k b { font-size: 28px; font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; color: var(--accent); white-space: nowrap; }
+.search svg { display: block; width: 100%; margin-top: 10px; }
+.search__best { margin-top: 6px; color: var(--text-2); }
