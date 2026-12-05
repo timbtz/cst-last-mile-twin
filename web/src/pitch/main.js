@@ -18,12 +18,25 @@ const FORMATS = {
 };
 
 const HUB_COLORS = ['#35d399', '#5ad1ff', '#ffd166', '#b394ff'];
+// what a dot on the map is: site kind -> [singular, plural]
+const KIND = {
+  supermarket: ['supermarket', 'supermarkets'], gastro_zone: ['restaurant, café and bakery zone', 'restaurant, café and bakery zones'],
+  hospital: ['hospital', 'hospitals'], campus: ['university canteen', 'university canteens'], cash_carry: ['cash-and-carry store', 'cash-and-carry stores'],
+  electronics: ['electronics store', 'electronics stores'], department_store: ['department store', 'department stores'], mall: ['mall', 'malls'],
+  diy: ['DIY store', 'DIY stores'], furniture: ['furniture store', 'furniture stores'], pharmacy: ['pharmacy', 'pharmacies'],
+  b2b_cluster: ['business cluster (assumed)', 'business clusters (assumed)'],
+};
+// who runs today's truck for a site
+const CARRIER = { MIG: 'Migros', COOP: 'Coop', ALDI: 'Aldi', LIDL: 'Lidl', DEN: 'Denner', IND: 'independent grocer', pharma: 'pharma wholesaler',
+  nonfood: 'non-food carrier', gastro: 'gastro wholesaler', b2b: 'B2B carrier', outbound: 'outbound freight' };
+const kindName = (k, n = 1) => (KIND[k] || [k, k])[n === 1 ? 0 : 1];
 let D, city, MAP, state = { step: 'hero', t: 6, hidden: new Set(['build']) };
 
 
 async function boot() {
-  const [pitch, agglo, corridor, streets] = await Promise.all([fetch('data/pitch.json').then(ok), fetch('data/geo/agglo.json').then(ok),
-    fetch('data/geo/truck_corridor.json').then(ok).catch(() => null), fetch('data/geo/cst_streets.json').then(ok).catch(() => null)]);
+  const [pitch, agglo, corridor, streets, bundleStreets] = await Promise.all([fetch('data/pitch.json').then(ok), fetch('data/geo/agglo.json').then(ok),
+    fetch('data/geo/truck_corridor.json').then(ok).catch(() => null), fetch('data/geo/cst_streets.json').then(ok).catch(() => null),
+    fetch('data/geo/bundle_streets.json').then(ok).catch(() => null)]);
   D = pitch;
   onStreets(D.cst.routes, streets);
   D.demand.eup_total_out = D.demand.eup_back + D.demand.eup_out;
@@ -42,6 +55,7 @@ async function boot() {
   D.hubColor = new Map(D.hubs.chosen.map((id, i) => [id, HUB_COLORS[i % HUB_COLORS.length]]));
   D.gates = corridor;
   searchInit();
+  bundleInit(bundleStreets);
 
   fill();
   texts();
@@ -70,7 +84,19 @@ function segRow(s, extra = '') {
   return `<div class="segrow"><div class="segrow__h"><i style="background:${segColor(s.id)}"></i>${s.label}<b>${fmt(s.eup_in, 0)}</b></div>
     <div class="segrow__m"><span class="chip">${s.windows.map(hours).join(' · ')}</span><span class="chip">${s.service_min} min a stop</span>
     <span class="chip">${fmt(s.sites, 0)} sites</span>${out >= 1 ? `<span class="chip">${fmt(out, 0)} back</span>` : ''}${extra}</div>
+    <div class="segrow__m">${kindsOf(s.id).map(t => `<span class="chip">${t}</span>`).join('')}</div>
     <div class="segrow__t">${s.top.map(t => `${t.name.replace(/ · .*/, '')} ${fmt(t.eup, 0)}`).join(' · ')}</div></div>`;
+}
+
+/** What the dots of a segment are: counts by site kind, then the hand-placed sites by name. */
+function kindsOf(seg) {
+  const n = new Map(), named = [];
+  for (const s of D.sites) {
+    if (s.seg !== seg || s.id.endsWith(':out')) continue;          // a sender's outbound lot is the same dot
+    if (s.kind === 'named') named.push(s.name);
+    else n.set(s.kind, (n.get(s.kind) || 0) + 1);
+  }
+  return [...[...n].sort((a, b) => b[1] - a[1]).map(([k, c]) => `${fmt(c, 0)} ${kindName(k, c)}`), ...named];
 }
 
 function texts() {
@@ -110,9 +136,190 @@ function texts() {
   });
   const C = D.canton;
   $('#canton').innerHTML = D.segments.map(s => `<div class="segrow"><div class="segrow__h"><i style="background:${segColor(s.id)}"></i>${s.label}<b>${fmt(s.eup_in, 0)}</b></div>
+    <div class="segrow__t">${kindsOf(s.id).join(' · ')}</div>
     <div class="segrow__t">Canton ${fmt(C[s.id].low, 0)} to ${fmt(C[s.id].high, 0)} a day · ${fmt(C[s.id].share * 100, 0)}% of it in this area</div></div>`).join('');
+  bundleTexts();
   $('#foot').innerHTML = [...D.meta.notes, `Routing: ${D.meta.solver}. Vehicle, handling and rent rates: CST case data pack. Tunnel investment: ${D.tunnel.note}`,
     'Map: <span id="foot-attr"></span>'].map(t => `<div>${t}</div>`).join('');
+}
+
+/* ───────────────────────── bundling: the tour with the most shippers ───────────────────────── */
+
+/** Pick the tour that bundles the most shippers (then customer groups, then stops) and what today's trucks spend on the same stops. */
+function bundleInit(streets) {
+  const better = (a, b) => { for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) return a[k] > b[k]; return false; };
+  let best = null;
+  for (const r of D.cst.routes) {
+    const seen = new Map();
+    for (const [id, t] of r.stops) if (!seen.has(id) && D.byId.has(id)) seen.set(id, t);
+    const ss = [...seen.keys()].map(id => D.byId.get(id));
+    const score = [new Set(ss.map(s => s.carrier)).size, new Set(ss.map(s => s.seg)).size, ss.length];
+    if (!best || better(score, best.score)) best = { r, score, stops: ss.map(s => ({ s, t: seen.get(s.id) })) };
+  }
+  if (!best) return;
+  const ids = new Set(best.stops.map(x => x.s.id)), q = s => s.eup_in + s.eup_out;
+  // today's tours that call at any of these stops; each counts with the share of its km that goes to them, by pallets
+  const road = D.road.routes.filter(r => r.stops.some(([id]) => ids.has(id)));
+  // today's tours on real streets (scripts/geo/build_bundle_streets.py), when the file matches this plan; kept apart from r.path
+  if (streets && streets.tour === D.cst.routes.indexOf(best.r))
+    for (const e of streets.routes) { const rr = D.road.routes[e.i]; if (rr && e.g && e.n === rr.path.length) rr.street = polyline(e.g); }
+  let km = 0, hours = 0;
+  for (const r of road) {
+    const w = r.stops.map(([id]) => (D.byId.has(id) ? q(D.byId.get(id)) : 0)), tot = w.reduce((a, b) => a + b, 0) || 1;
+    const share = r.stops.reduce((a, [id], k) => a + (ids.has(id) ? w[k] : 0), 0) / tot;
+    km += r.km * share;
+    hours += (r.t1 - r.t0) * share;
+  }
+  const origin = new Map([[D.consolidation.id, D.consolidation.name], ...D.streams.map(t => [t.origin.id, t.origin.name])]);
+  const pad = ps => {
+    const xs = ps.map(p => p[0]), ys = ps.map(p => p[1]), dx = (Math.max(...xs) - Math.min(...xs)) * 0.12 + 0.004, dy = (Math.max(...ys) - Math.min(...ys)) * 0.12 + 0.003;
+    return [[Math.min(...xs) - dx, Math.min(...ys) - dy], [Math.max(...xs) + dx, Math.max(...ys) + dy]];
+  };
+  VIEWS.bundle = { bounds: pad(best.r.path), maxZoom: 15.5 };
+  const anim = tourAnimation(best.r, best.stops);
+  const [[x0, y0], [x1, y1]] = pad(best.r.path), wx = (x1 - x0) * 0.45, wy = (y1 - y0) * 0.45;
+  VIEWS.bundleToday = { bounds: [[x0 - wx, y0 - wy], [x1 + wx, y1 + wy]], maxZoom: 15 };
+  D.bundle = { ...best, ...anim, ids: [...ids], carriers: best.score[0], km: best.r.km,          // same basis as today's trucks (straight line × 1.3)
+   
+    road: { routes: road, trucks: road.length, km, hours, origins: [...new Set(road.map(r => origin.get(r.depot) || r.depot))] } };
+}
+
+const RUN_COLORS = ['#35d399', '#5ad1ff', '#ffd166', '#ff8fab', '#b394ff'];
+const metres = (a, b) => Math.hypot((a[0] - b[0]) * 75500, (a[1] - b[1]) * 111200);
+
+/** Split a tour into its runs (hub, stops, back to the hub) and key its stops to distances along the path, for the animation.
+ *  The stop-to-stop path (r.raw) marks every hub return exactly; each of its points is located on the drawn street path. */
+function tourAnimation(r, stops) {
+  const path = r.path, raw = r.raw || r.path, hub = raw[0];
+  const near = (from, p) => {                       // first close approach to p at or after index from
+    let k = from, best = Infinity;
+    for (let i = from; i < path.length; i++) {
+      const d = metres(path[i], p);
+      if (d < best) { best = d; k = i; } else if (best < 150 && d > best + 200) break;
+    }
+    return k;
+  };
+  const at = [];
+  let j = 0;
+  for (const p of raw) { j = near(j, p); at.push(j); }
+  const home = raw.map((p, i) => i > 0 && metres(p, hub) < 30);
+  const ends = at.filter((_, i) => home[i]);
+  const runs = [];
+  let s0 = 0;
+  for (const e of ends) { if (e > s0) runs.push(path.slice(s0, e + 1)); s0 = e; }
+  const split = runs.length > 1;
+  const stopAt = at.filter((_, i) => i > 0 && !home[i]);
+  const visits = [];
+  r.stops.forEach(([id, t], n) => {
+    const s = D.byId.get(id);
+    if (!s) return;
+    const k = stopAt.length === r.stops.length ? stopAt[n] : near(visits.at(-1)?.k ?? 0, [s.lon, s.lat]);
+    visits.push({ s, t, k, d: r.cum[k], run: split ? ends.filter(e => e < k).length : 0, svc: (s.service_min || 15) / 60 });
+  });
+  // wait at a stop for its service time, but never past half the gap to the next arrival (the model's times include the drive and reloads)
+  visits.forEach((v, i) => { v.hold = Math.max(0, Math.min(v.svc, ((visits[i + 1]?.t ?? r.t1) - v.t) * 0.5)); });
+  const keys = [{ t: r.t0, d: 0 }];
+  for (const v of visits) keys.push({ t: v.t, d: v.d }, { t: v.t + v.hold, d: v.d });
+  keys.push({ t: Math.max(r.t1, keys.at(-1).t), d: r.cum.at(-1) });
+  for (let i = 1; i < keys.length; i++) keys[i].t = Math.max(keys[i].t, keys[i - 1].t);
+  // animation progress mixes clock time and distance: a 1-minute drive between close stops still shows as driving
+  const T = keys.at(-1).t - keys[0].t || 1, L = keys.at(-1).d || 1;
+  for (const k of keys) k.u = 0.4 * (k.t - keys[0].t) / T + 0.6 * k.d / L;
+  const runOf = new Map();
+  for (const v of visits) if (!runOf.has(v.s.id)) runOf.set(v.s.id, v.run);
+  for (const x of stops) x.run = runOf.get(x.s.id) ?? 0;
+  return { runs: split ? runs : [path], visits, keys };
+}
+
+/** Clock time and distance along the tour at animation progress u (0 to 1). */
+function tourAt(keys, u) {
+  if (u <= 0) return keys[0];
+  for (let i = 1; i < keys.length; i++) {
+    const a = keys[i - 1], b = keys[i];
+    if (u <= b.u) { const f = b.u === a.u ? 1 : (u - a.u) / (b.u - a.u); return { t: a.t + (b.t - a.t) * f, d: a.d + (b.d - a.d) * f }; }
+  }
+  return keys.at(-1);
+}
+function atDistance(r, d) {
+  let i = 1;
+  while (i < r.cum.length - 1 && r.cum[i] < d) i++;
+  const span = r.cum[i] - r.cum[i - 1] || 1, k = Math.max(0, Math.min(1, (d - r.cum[i - 1]) / span)), a = r.path[i - 1], b = r.path[i];
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+}
+
+/** The truck drives the tour on a loop; stops fill in as it reaches them and the card's clock follows. */
+let tourRaf = 0, truck = null, lastLon = null;
+const TRUCK_SVG = '<svg viewBox="0 0 30 18" aria-hidden="true"><rect x="1" y="2.5" width="17" height="10.5" rx="1.5" fill="#fff" stroke="#05080c" stroke-width="1.4"/>'
+  + '<path d="M18 5.5h5.6l4.4 4.4V13H18z" fill="#35d399" stroke="#05080c" stroke-width="1.4" stroke-linejoin="round"/><path d="M19.8 7h3.2l2.6 2.6h-5.8z" fill="#05080c" opacity=".55"/>'
+  + '<circle cx="6.5" cy="14.3" r="2.4" fill="#05080c" stroke="#fff" stroke-width="1.1"/><circle cx="23" cy="14.3" r="2.4" fill="#05080c" stroke="#fff" stroke-width="1.1"/></svg>';
+function bundleAnim(on) {
+  cancelAnimationFrame(tourRaf); tourRaf = 0;
+  const B = D.bundle;
+  if (truck) truck.getElement().style.display = on ? '' : 'none';
+  if (!B) return;
+  const r = B.r, LOOP = 16000, HOLD = 2500, items = $$('#bundle-stops li[data-i]');
+  const frame = now => {
+    const ph = reduced() ? 1 : Math.min(1, (now % (LOOP + HOLD)) / LOOP), { t, d } = tourAt(B.keys, ph);
+    const done = B.stops.map(x => x.t <= t + 1e-6);
+    const next = done.indexOf(false);
+    $('#bundle-clock').innerHTML = `<b>${clock(t)}</b> · ${next < 0 ? 'back at the hub, all stops served' : `next: stop ${next + 1}, ${B.stops[next].s.name}`}`;
+    items.forEach((li, i) => { li.classList.toggle('done', done[i]); li.classList.toggle('next', i === next); });
+    if (MAP) {
+      const m = city.map;
+      const pos = atDistance(r, d);
+      if (!truck) {
+        const el = document.createElement('div');
+        el.className = 'tourtruck';
+        el.innerHTML = TRUCK_SVG;
+        truck = new maplibregl.Marker({ element: el }).setLngLat(pos).addTo(m);
+      }
+      truck.setLngLat(pos);
+      if (lastLon != null && Math.abs(pos[0] - lastLon) > 1e-6) truck.getElement().classList.toggle('left', pos[0] < lastLon);
+      lastLon = pos[0];
+      m.getSource('zh-bundle-n')?.setData(fc(B.stops.map(({ s, run }, i) => point(s.lon, s.lat, { n: String(i + 1), name: s.name, color: RUN_COLORS[run % RUN_COLORS.length], done: done[i] ? 1 : 0 }))));
+    }
+    if (on && !reduced()) tourRaf = requestAnimationFrame(frame);
+  };
+  if (on) tourRaf = requestAnimationFrame(frame);
+}
+
+function bundleTexts() {
+  const B = D.bundle;
+  if (!B) return;
+  const r = B.r, hub = D.hubById.get(r.depot)?.name.replace('Zürich ', '') || r.depot;
+  const kinds = new Map();
+  for (const { s } of B.stops) kinds.set(s.kind, (kinds.get(s.kind) || 0) + 1);
+  const mix = [...kinds].map(([k, n]) => (n === 1 ? `a ${kindName(k)}` : `${n} ${kindName(k, n)}`));
+  const list = mix.length > 1 ? `${mix.slice(0, -1).join(', ')} and ${mix.at(-1)}` : mix[0];
+  $('#bundle-h').textContent = `One electric truck, ${B.stops.length} stops, ${B.carriers} shippers.`;
+  $('#bundle-p').innerHTML = `It leaves hub ${hub} at <b>${clock(r.t0)}</b> and is back at <b>${clock(r.t1)}</b>`
+    + (r.trips > 1 ? `, reloading at the hub between ${r.trips} runs` : '') + `. ${list[0].toUpperCase() + list.slice(1)} share one vehicle.`;
+  const multi = new Set(B.stops.map(x => x.run)).size > 1;
+  $('#bundle-stops').innerHTML = B.stops.map(({ s, t, run }, i) => (multi && (i === 0 || B.stops[i - 1].run !== run)
+    ? `<li class="run"><i style="background:${RUN_COLORS[run % RUN_COLORS.length]}"></i>Run ${run + 1}${run ? ' · reloaded at the hub' : ' · from the hub'}</li>` : '')
+    + `<li data-i="${i}"><span class="t">${clock(t)}</span><span><b>${s.name}</b> <span class="k">${kindName(s.kind)} · today: ${CARRIER[s.carrier] || s.carrier}</span></span></li>`).join('');
+  $('#bundle-out').textContent = fmt(r.eup, 0);
+  $('#bundle-back').textContent = fmt(r.back, 0);
+  $('#bundle-km').textContent = fmt(B.km, 0);
+  $('#bundle-n').textContent = fmt(D.cst.routes.length, 0);
+  const R = B.road, Rd = D.road.parts, Cp = D.cst.parts;
+  // driving cost at the model's own rates: CHF per km and per hour, today's trucks with their surcharges
+  const roadRate = { km: Rd.km / D.road.km, h: Rd.time / D.road.hours, sur: Rd.surcharge / (Rd.km + Rd.time) };
+  const roadCost = (R.km * roadRate.km + R.hours * roadRate.h) * (1 + roadRate.sur);
+  const hubH = r.t1 - r.t0, hubCost = B.km * Cp.routing_km / D.cst.km + hubH * Cp.routing_time / D.cst.hours;
+  const vans = R.routes.filter(x => x.v.startsWith('van')).length, trucks = R.trucks - vans;
+  $('#bundle-today-h').textContent = `${R.trucks} delivery tours today. With the hub, one.`;
+  const row = (k, a, b) => `<tr><th>${k}</th><td class="vs__road">${a}</td><td class="vs__hub">${b}</td></tr>`;
+  $('#vs-body').innerHTML = [
+    row('Vehicles', `${trucks} diesel truck${trucks === 1 ? '' : 's'}${vans ? ` + ${vans} van${vans === 1 ? '' : 's'}` : ''}`, '1 electric truck'),
+    row('Companies driving', `${B.carriers} carriers`, '1 operator'),
+    row('Tours', fmt(R.trucks, 0), r.trips > 1 ? `1 (${r.trips} runs)` : '1'),
+    row('Starts from', R.origins.join(', '), `Hub ${hub}, in the city`),
+    row('Driving for these stops', `${fmt(R.km, 0)} km`, `${fmt(B.km, 0)} km`),
+    row('Vehicle hours', `${fmt(R.hours, 1)} h`, `${fmt(hubH, 1)} h`),
+    row('Driving cost', `CHF ${fmt(roadCost, 0)}`, `CHF ${fmt(hubCost, 0)}`),
+  ].join('');
+  $('#bt-verdict').innerHTML = `Driving these ${B.stops.length} stops costs <b>CHF ${fmt(roadCost - hubCost, 0)} less</b> a day, <b>${fmt((1 - hubCost / roadCost) * 100, 0)}%</b> less than today.`;
 }
 
 /* ───────────────────────── panels: money and the tunnel ───────────────────────── */
@@ -287,6 +494,8 @@ const STEPS = {
   hubs: { view: 'agglo', sites: ['faint'], munis: true, tunnel: true, hubs: 'chosen', hud: () => [`CHF ${fmt(D.economics.afford_per_km / 1e6, 1)} m`, 'per km of tunnel this line can pay'] },
   line: { view: 'agglo', sites: ['hub'], tunnel: true, hubs: 'chosen', feeders: true, pulse: true, hud: () => [fmt(D.line.moved, 0), 'pallets a day cross the city underground'] },
   ops: { view: 'ops', sites: ['served'], tunnel: true, hubs: 'chosen', cst: true, clock: 'delivered' },
+  bundle: { view: 'bundle', sites: ['none'], hubs: 'chosen', bundle: true, hud: () => [fmt(D.bundle?.carriers ?? 0, 0), 'shippers on one tour'] },
+  'bundle-today': { view: 'bundleToday', sites: ['bundle'], hubs: 'chosen', bundle: true, bundleRoad: true, hud: () => [fmt(D.bundle?.road.trucks ?? 0, 0), 'delivery tours today for the same stops'] },
   panel: { view: null, sites: ['faint'] },
 };
 const segHud = ids => [fmt(D.segments.filter(s => ids.includes(s.id)).reduce((a, s) => a + s.eup_in, 0), 0), 'pallets a day into this segment'];
@@ -312,6 +521,10 @@ function apply(name) {
   vis('zh-streams', S.streams); vis('zh-try', S.search); vis('zh-try-glow', S.search); vis('zh-try-hubs', S.search);
   vis('zh-feeders', S.feeders); vis('zh-pulse', S.pulse); pulse(!!S.pulse);
   vis('zh-origin', S.origin); vis('zh-origin-label', S.origin);
+  const tour = !!(S.bundle && !S.bundleRoad);
+  vis('zh-bundle', S.bundleRoad); vis('zh-bundle-glow', S.bundleRoad); vis('zh-bundle-road', S.bundleRoad);
+  for (const id of ['zh-bundle-runs', 'zh-bundle-runs-glow', 'zh-bundle-dot', 'zh-bundle-n', 'zh-bundle-name']) vis(id, tour);
+  bundleAnim(tour);
   vis('zh-hubs', !!S.hubs); vis('zh-hubs-label', !!S.hubs);
   if (S.hubs && m.getLayer('zh-hubs')) {
     const f = S.hubs === 'all' ? null : ['==', ['get', 'chosen'], 1];
@@ -324,7 +537,7 @@ function apply(name) {
 
 function camera(v) {
   const wide = innerWidth > 860, pad = wide ? { left: Math.min(520, innerWidth * 0.4), right: 60, top: 90, bottom: STEPS[state.step].clock ? 230 : 70 } : { left: 20, right: 20, top: 80, bottom: 260 };
-  if (v.bounds) city.fit(v.bounds, pad, 1600, { maxZoom: 13 });
+  if (v.bounds) city.fit(v.bounds, pad, 1600, { maxZoom: v.maxZoom ?? 13 });
   else city.move({ ...v, padding: v === VIEWS.hero ? { left: 0, right: 0, top: 0, bottom: 0 } : pad }, 1800);
 }
 
@@ -333,6 +546,8 @@ function sitesPaint([mode, arg]) {
   if (!m.getLayer('zh-sites')) return;
   const t = state.t, key = mode === 'out' ? 'qo' : 'q';
   const op = {
+    none: 0,
+    bundle: ['case', ['in', ['get', 'id'], ['literal', D.bundle?.ids || []]], 1, 0.04],
     faint: 0.16, all: 0.85, stream: 0.85, hub: 0.9,
     segs: ['case', ['in', ['get', 'seg'], ['literal', arg || []]], 0.95, 0.05],
     time: ['case', ['all', ['<=', ['get', 'w0'], t], ['>=', ['get', 'w1'], t]], 0.95, 0.07],
@@ -342,7 +557,7 @@ function sitesPaint([mode, arg]) {
   const R = ['+', 1.4, ['*', 1.45, ['sqrt', ['get', key]]]];
   m.setPaintProperty('zh-sites', 'circle-radius', ['interpolate', ['linear'], ['zoom'], 9, ['*', 0.5, R], 11, ['*', 0.95, R], 13.5, ['*', 1.9, R]]);
   m.setPaintProperty('zh-sites', 'circle-opacity', op);
-  m.setPaintProperty('zh-sites', 'circle-stroke-opacity', mode === 'faint' ? 0 : typeof op === 'number' ? 0.5 : ['case', ['>', op, 0.5], 0.7, 0]);
+  m.setPaintProperty('zh-sites', 'circle-stroke-opacity', mode === 'faint' || mode === 'none' ? 0 : typeof op === 'number' ? 0.5 : ['case', ['>', op, 0.5], 0.7, 0]);
   m.setPaintProperty('zh-sites', 'circle-color', mode === 'faint' ? '#9fb0c0' : mode === 'stream' ? ['get', 'scolor'] : mode === 'hub' ? ['get', 'hcolor'] : mode === 'served' ? ['case', ['<=', ['get', 'arr'], t], ['get', 'color'], '#9fb0c0'] : ['get', 'color']);
 }
 
@@ -378,7 +593,7 @@ function onStreets(routes, streets) {
   if (!streets || streets.routes.length !== routes.length) return;
   routes.forEach((r, i) => {
     const s = streets.routes[i];
-    if (s.g && s.n === r.path.length) { r.path = polyline(s.g); r.street_km = s.km; }
+    if (s.g && s.n === r.path.length) { r.raw = r.path; r.path = polyline(s.g); r.street_km = s.km; }
   });
   D.streets = streets.meta;
 }
@@ -508,13 +723,17 @@ async function mapInit(agglo, corridor) {
   const chosenHubs = D.hubs.chosen.map(id => D.hubById.get(id));
   const data = {
     'zh-munis': fc(agglo.municipalities.flatMap(mu => mu.rings.map(r => ({ type: 'Feature', properties: { name: mu.name }, geometry: { type: 'Polygon', coordinates: [r] } })))),
-    'zh-sites': fc([...D.sites, ...D.optional.sites].map(s => point(s.lon, s.lat, { seg: s.seg, q: s.eup_in + s.eup_out, qo: s.eup_out, w0: s.window[0], w1: s.window[1], arr: s.arrive_h ?? 99, color: segColor(s.seg),
+    'zh-sites': fc([...D.sites, ...D.optional.sites].map(s => point(s.lon, s.lat, { id: s.id, seg: s.seg, q: s.eup_in + s.eup_out, qo: s.eup_out, w0: s.window[0], w1: s.window[1], arr: s.arrive_h ?? 99, color: segColor(s.seg),
       scolor: D.streamById.get(s.stream)?.color || '#9fb0c0', hcolor: D.hubColor.get(s.hub) || '#9fb0c0' }))),
     'zh-road': fc(roads.legs), 'zh-corr': fc(roads.corr), 'zh-jam': fc(roads.jam),
     'zh-cst': fc(D.cst.routes.map(r => line(r.path, { t0: r.t0, color: VEHICLE_COLOR(r.v) }))),
     'zh-heads': fc([]),
     'zh-tunnel': fc([line(tunnelPath(chosenHubs), {})]),
     'zh-try': fc([]), 'zh-try-hubs': fc([]), 'zh-pulse': fc([]),
+    'zh-bundle': fc(D.bundle ? [line(D.bundle.r.path, {})] : []),
+    'zh-bundle-n': fc([]),
+    'zh-bundle-runs': fc(D.bundle ? D.bundle.runs.map((p, i) => line(p, { color: RUN_COLORS[i % RUN_COLORS.length], run: i })) : []),
+    'zh-bundle-road': fc(D.bundle ? D.bundle.road.routes.map(r => line(r.street || r.path, {})) : []),
     'zh-streams': fc(D.streams.map(t => { const g = corridor?.gates.find(x => x.id === (t.id === 'west' ? 'west' : `in_${t.id}`)); return line(g ? g.path : [[t.origin.lon, t.origin.lat], [8.54, 47.378]], { color: t.color, q: t.eup_in + t.eup_out }); })),
     'zh-feeders': fc(D.streams.filter(t => t.entry).map(t => { const h = D.hubById.get(t.entry); return line([[t.origin.lon, t.origin.lat], [h.lon, h.lat]], { color: t.color }); })),
     'zh-hubs': fc(D.hubs.candidates.map(h => point(h.lon, h.lat, { name: h.name.replace('Zürich ', ''), chosen: chosen.has(h.id) ? 1 : 0 }))),
@@ -540,6 +759,12 @@ async function mapInit(agglo, corridor) {
     add({ id: 'zh-sites', type: 'circle', source: 'zh-sites', layout: { 'circle-sort-key': ['-', ['get', 'q']] },
       filter: ['!', ['in', ['get', 'seg'], ['literal', [...state.hidden]]]],
       paint: { 'circle-color': ['get', 'color'], 'circle-radius': 3, 'circle-opacity': 0.2, 'circle-stroke-color': '#05080c', 'circle-stroke-width': 0.8 } });
+    add({ id: 'zh-bundle-road', type: 'line', source: 'zh-bundle-road', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': css('--road') || '#ff8a4c', 'line-opacity': 0.85, 'line-width': 2.4 } });
+    add({ id: 'zh-bundle-glow', type: 'line', source: 'zh-bundle', paint: { 'line-color': accent, 'line-opacity': 0.25, 'line-width': 10, 'line-blur': 6 } });
+    add({ id: 'zh-bundle', type: 'line', source: 'zh-bundle', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': accent, 'line-width': 3.4 } });
+    add({ id: 'zh-bundle-runs-glow', type: 'line', source: 'zh-bundle-runs', paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.22, 'line-width': 12, 'line-blur': 6 } });
+    add({ id: 'zh-bundle-runs', type: 'line', source: 'zh-bundle-runs', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 4, 'line-offset': ['*', ['get', 'run'], 3] } });
+    add({ id: 'zh-bundle-dot', type: 'circle', source: 'zh-bundle-n', paint: { 'circle-radius': 12, 'circle-color': ['case', ['==', ['get', 'done'], 1], ['get', 'color'], '#05080c'], 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': 2.5 } });
     add({ id: 'zh-heads', type: 'circle', source: 'zh-heads', paint: { 'circle-color': ['get', 'color'], 'circle-radius': 3.6, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.2 } });
     add({ id: 'zh-hubs', type: 'circle', source: 'zh-hubs', paint: { 'circle-color': ['case', ['==', ['get', 'chosen'], 1], accent, '#05080c'], 'circle-radius': ['case', ['==', ['get', 'chosen'], 1], 9, 6],
       'circle-stroke-color': ['case', ['==', ['get', 'chosen'], 1], '#ffffff', accent], 'circle-stroke-width': 2.2 } });
@@ -550,6 +775,10 @@ async function mapInit(agglo, corridor) {
       const label = (id, source) => add({ id, type: 'symbol', source, layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': 12.5, 'text-offset': [0, 1.3], 'text-anchor': 'top', 'text-allow-overlap': true },
         paint: { 'text-color': '#ffffff', 'text-halo-color': '#05080c', 'text-halo-width': 1.6 } });
       label('zh-hubs-label', 'zh-hubs'); label('zh-origin-label', 'zh-origin');
+      add({ id: 'zh-bundle-n', type: 'symbol', source: 'zh-bundle-n', layout: { 'text-field': ['get', 'n'], 'text-font': font, 'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true },
+        paint: { 'text-color': ['case', ['==', ['get', 'done'], 1], '#05080c', '#ffffff'] } });
+      add({ id: 'zh-bundle-name', type: 'symbol', source: 'zh-bundle-n', layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': 12.5, 'text-anchor': 'left', 'text-offset': [1.3, 0], 'text-max-width': 12, 'text-optional': true },
+        paint: { 'text-color': '#ffffff', 'text-halo-color': '#05080c', 'text-halo-width': 1.8 } });
     }
     if (MAP) apply(state.step);
   });

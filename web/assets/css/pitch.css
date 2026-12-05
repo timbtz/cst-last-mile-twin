@@ -110,6 +110,33 @@ a { color: inherit; }
 .chip { font-family: var(--mono); font-size: 10.5px; letter-spacing: .04em; color: var(--text-2); border: 1px solid var(--line-strong);
   border-radius: 999px; padding: 3px 8px; white-space: nowrap; }
 .segrow__t { margin-top: 5px; font-size: 12px; color: var(--muted); }
+/* the bundled tour: stops in order, numbered like the map */
+.stops { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; counter-reset: stop; }
+.facts--3 { grid-template-columns: repeat(3, 1fr); }
+.stops li { display: grid; grid-template-columns: 18px 42px 1fr; gap: 8px; align-items: baseline; font-size: 13.5px; counter-increment: stop; }
+.stops li::before { content: counter(stop); font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--accent); }
+.stops .t { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.stops .k { margin-left: 4px; font-size: 11.5px; color: var(--muted); }
+.stops li { transition: opacity .25s; }
+.stops li[data-i]:not(.done):not(.next) { opacity: .5; }
+.stops li.next b { color: var(--accent); }
+.stops li.run { display: flex; align-items: center; gap: 8px; counter-increment: none; margin-top: 4px; font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.stops li.run::before { content: none; }
+.stops li.run i { width: 14px; height: 4px; border-radius: 2px; }
+/* the truck driving the bundled tour; faces the way it drives */
+.tourtruck { width: 44px; height: 27px; pointer-events: none; filter: drop-shadow(0 1px 3px rgba(0,0,0,.8)); }
+.tourtruck svg { width: 100%; height: 100%; display: block; transition: transform .2s; }
+.tourtruck.left svg { transform: scaleX(-1); }
+/* traditional truck against the hub tour, same stops */
+.vs { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 13px; }
+.vs th, .vs td { padding: 6px 6px; text-align: left; border-top: 1px solid var(--line); vertical-align: top; }
+.vs thead th { border-top: 0; font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; font-weight: 500; }
+.vs tbody th { font-weight: 400; color: var(--muted); font-size: 12px; width: 34%; }
+.vs .vs__road { color: var(--road); }
+.vs .vs__hub { color: var(--accent); }
+.vs td { font-variant-numeric: tabular-nums; font-weight: 600; }
+.tourclock { margin-top: 12px; font-size: 13px; color: var(--text-2); }
+.tourclock b { font-family: var(--mono); font-size: 15px; color: var(--text); }
 .cards3 { display: grid; gap: 10px; margin-top: 14px; }
 .cards3 div { display: grid; grid-template-columns: 28px 1fr; gap: 4px 8px; font-size: 14.5px; line-height: 1.35; color: var(--text-2); }
 .cards3 div span { color: var(--accent); font-family: var(--mono); font-size: 11px; padding-top: 3px; }
