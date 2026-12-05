@@ -39,7 +39,7 @@ def build(db_path: Path = DB_PATH, raw: Path = RAW) -> Path:
     tmp = db_path.with_suffix(".tmp.db")
     tmp.unlink(missing_ok=True)
     con = sqlite3.connect(tmp)
-    con.executescript(SCHEMA.read_text())
+    con.executescript(SCHEMA.read_text(encoding="utf-8"))
     now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     log = []
 
@@ -120,7 +120,7 @@ def build(db_path: Path = DB_PATH, raw: Path = RAW) -> Path:
 
 def load_network(con: sqlite3.Connection, path: Path) -> tuple[int, int]:
     """Switzerland graph (cities, CST hubs, junctions; road/rail/cst edges) into node/edge."""
-    d = json.loads(path.read_text())
+    d = json.loads(path.read_text(encoding="utf-8"))
     src = "; ".join(f"{x.get('what')}: {x.get('source')}" for x in d.get("meta", {}).get("sources", []))[:500]
     nodes = {n["id"]: n for n in d["nodes"]}
     for c in d.get("cities", []):

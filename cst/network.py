@@ -52,7 +52,7 @@ class Graph:
 
     @classmethod
     def load(cls, path: Path = GEO) -> "Graph":
-        d = json.loads(path.read_text())
+        d = json.loads(path.read_text(encoding="utf-8"))
         nodes = {n["id"]: n for n in d["nodes"]}
         for c in d.get("cities", []):
             nodes.setdefault(c["id"], {**c, "kind": "city"})

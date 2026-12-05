@@ -34,7 +34,7 @@ RC_PER_EUP = 2
 
 
 def _pois(path: Path = ZURICH) -> dict[str, list[dict]]:
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     out: dict[str, list[dict]] = {}
     for p in data["pois"]:
         out.setdefault(p["kind"], []).append(p)
