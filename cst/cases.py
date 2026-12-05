@@ -21,7 +21,7 @@ def _hhmm(h: float) -> str:
 
 
 def load(con: sqlite3.Connection, path: Path) -> dict:
-    return load_dict(con, path.stem, json.loads(path.read_text()), default_src=path.name)
+    return load_dict(con, path.stem, json.loads(path.read_text(encoding="utf-8")), default_src=path.name)
 
 
 def load_dict(con: sqlite3.Connection, case_id: str, d: dict, default_src: str = "") -> dict:
@@ -84,7 +84,7 @@ def list_cases(con: sqlite3.Connection) -> list[dict]:
         meta = {}
         path = CASES_DIR / f"{r['case_id']}.json"
         if path.exists():
-            meta = json.loads(path.read_text()).get("meta", {})
+            meta = json.loads(path.read_text(encoding="utf-8")).get("meta", {})
         elif r["case_id"] in GENERATED_META:
             meta = GENERATED_META[r["case_id"]]
         out.append({"case_id": r["case_id"], "shippers": r["shippers"], "default_fleet": default_fleet(r["case_id"]),

@@ -204,13 +204,41 @@
   </section>
 
   <!-- 08 -->
+  <section class="chapter" id="c-bundle" data-chapter="Bundling">
+    <div class="chapter__head"><div class="mono chapter__no">08 · Bundling</div><h2>Many shippers, one truck.</h2></div>
+    <div class="step" data-step="bundle"><div class="card">
+      <div class="mono">The best-bundled tour of the day</div>
+      <h3 id="bundle-h"></h3>
+      <p id="bundle-p"></p>
+      <div id="bundle-clock" class="tourclock"></div>
+      <ol id="bundle-stops" class="stops"></ol>
+      <div class="facts facts--3">
+        <div><b id="bundle-out"></b><span class="mono">pallets delivered</span></div>
+        <div><b id="bundle-back"></b><span class="mono">pallets collected</span></div>
+        <div><b id="bundle-km"></b><span class="mono">km on the road</span></div>
+      </div>
+      <div class="src">Picked by the model, not by hand: of all <span id="bundle-n"></span> tours, the one serving the most shippers. Numbers on the map follow the stop order.</div>
+    </div></div>
+    <div class="step" data-step="bundle-today"><div class="card">
+      <div class="mono">The same stops, two ways to deliver</div>
+      <h3 id="bundle-today-h"></h3>
+      <table class="vs">
+        <thead><tr><th></th><th class="vs__road">Truck today</th><th class="vs__hub">With the hub</th></tr></thead>
+        <tbody id="vs-body"></tbody>
+      </table>
+      <div class="verdict" id="bt-verdict"></div>
+      <div class="src">Data-pack rates per km and per hour, driver included; today's diesel trucks also pay the congestion and fuel surcharges. Today's trucks also serve other stops, so each counts with its share for these stops, by pallets. Driving only: the hub chain also pays hub handling and the tunnel, which the Money chapter adds.</div>
+    </div></div>
+  </section>
+
+  <!-- 09 -->
   <section class="panel slide" id="c8" data-chapter="On the route" data-step="panel">
     <div class="panel__in">
-      <div class="mono chapter__no">08 · On the route</div>
+      <div class="mono chapter__no">09 · On the route</div>
       <h2>Same freight. A quarter cheaper.</h2>
-      <div class="vs">
-        <div class="vs__row"><span>Truck only</span><i class="vs__bar vs__bar--road" style="width:100%"></i><b id="r-truck"></b></div>
-        <div class="vs__row"><span>Our system</span><i class="vs__bar vs__bar--ours" id="r-bar"></i><b id="r-ours" class="good"></b></div>
+      <div class="cmp">
+        <div class="cmp__row"><span>Truck only</span><i class="cmp__bar cmp__bar--road" style="width:100%"></i><b id="r-truck"></b></div>
+        <div class="cmp__row"><span>Our system</span><i class="cmp__bar cmp__bar--ours" id="r-bar"></i><b id="r-ours" class="good"></b></div>
       </div>
       <div class="trio">
         <div><b id="r-year" class="good"></b><span class="mono">a year ahead of the truck, before the tunnel</span></div>
@@ -221,10 +249,10 @@
     </div>
   </section>
 
-  <!-- 09 -->
+  <!-- 10 -->
   <section class="panel panel--alt slide" id="c10" data-chapter="Year by year">
     <div class="panel__in">
-      <div class="mono chapter__no">09 · Year by year</div>
+      <div class="mono chapter__no">10 · Year by year</div>
       <div class="duo duo--chart">
         <div>
           <div class="mono" id="pay-k">Cheaper than the truck from</div>
@@ -255,10 +283,10 @@
     </div>
   </section>
 
-  <!-- 10 -->
+  <!-- 11 -->
   <section class="panel slide" id="c11" data-chapter="The profit">
     <div class="panel__in">
-      <div class="mono chapter__no">10 · The profit</div>
+      <div class="mono chapter__no">11 · The profit</div>
       <div class="duo duo--chart">
         <div>
           <div class="mono" id="p-cum-k"></div>
@@ -280,10 +308,10 @@
     </div>
   </section>
 
-  <!-- 11 -->
+  <!-- 12 -->
   <section class="panel panel--alt slide" id="c9" data-chapter="The tunnel">
     <div class="panel__in">
-      <div class="mono chapter__no">11 · The tunnel</div>
+      <div class="mono chapter__no">12 · The tunnel</div>
       <h2>What the line can pay.</h2>
       <div class="duo">
         <div>
@@ -299,10 +327,10 @@
     </div>
   </section>
 
-  <!-- 12 -->
+  <!-- 13 -->
   <section class="panel slide" id="c12" data-chapter="Answer">
     <div class="panel__in">
-      <div class="mono chapter__no">12 · Answer</div>
+      <div class="mono chapter__no">13 · Answer</div>
       <h2>Three numbers.</h2>
       <div class="answers">
         <div class="answer"><div class="mono">On the route</div><h4 id="a1-h"></h4><p id="a1"></p></div>

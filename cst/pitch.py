@@ -220,9 +220,9 @@ def _site(sid, name, seg, muni, lat, lon, weight, *, carrier=None, kind=None, se
 
 def build_sites() -> tuple[list[dict], list[dict]]:
     """Sites of the four modelled segments, scaled to the segment targets, and the optional building-material layer."""
-    agglo = json.loads(AGGLO.read_text())
+    agglo = json.loads(AGGLO.read_text(encoding="utf-8"))
     pois, munis = agglo["pois"], agglo["meta"]["municipalities"]
-    city = json.loads(ZURICH.read_text())["pois"]
+    city = json.loads(ZURICH.read_text(encoding="utf-8"))["pois"]
     sites: list[dict] = []
     seen: list[tuple] = []
 
@@ -273,7 +273,7 @@ def build_sites() -> tuple[list[dict], list[dict]]:
 
     # B2B: locations are assumed. 20 large industrial plots in the city (OSM), one cluster per municipality
     # at the centre of its shops, weighted by how many large stores the municipality has.
-    plots = sorted((x for x in json.loads(SITES_JSON.read_text())["sites"] if x["kind"] in ("industrial", "logistics", "warehouse")),
+    plots = sorted((x for x in json.loads(SITES_JSON.read_text(encoding="utf-8"))["sites"] if x["kind"] in ("industrial", "logistics", "warehouse")),
                    key=lambda x: -(x.get("bbox_m2") or 0))
     picked: list[dict] = []
     for x in plots:
@@ -815,7 +815,7 @@ def build(quick: bool = False, workers: int | None = None) -> dict:
         s["hub"] = hub_of.get(s["id"])
     idx = {i: n for n, i in enumerate(hubs)}
     out = {
-        "meta": {"scope": "City of Zurich and 26 contiguous municipalities", "municipalities": json.loads(AGGLO.read_text())["meta"]["municipalities"],
+        "meta": {"scope": "City of Zurich and 26 contiguous municipalities", "municipalities": json.loads(AGGLO.read_text(encoding="utf-8"))["meta"]["municipalities"],
                  "quick": quick, "solver": "PyVRP, straight-line distance × 1.3",
                  "notes": ["Locations are real (OpenStreetMap, Kanton Zürich). Pallets per site are assumptions; each segment states its rule.",
                            f"Freight arrives on four approaches. West is the tunnel from {ORIGIN_NAME.get(CONSOLIDATION, CONSOLIDATION)}; north, north-east and south hand over at the agglomeration's edge. Both chains serve the same stops in the same windows.",
@@ -893,7 +893,7 @@ def main() -> None:
     slim_out["sites"] = [{**_round({k: v for k, v in s.items() if k not in ("lat", "lon")}), "lat": s["lat"], "lon": s["lon"]} for s in out["sites"]]
     for key in ("road", "cst"):                              # route paths keep five decimals too
         slim_out[key]["routes"] = out[key]["routes"]
-    OUT.write_text(json.dumps(slim_out, separators=(",", ":"), ensure_ascii=False))
+    OUT.write_text(json.dumps(slim_out, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
     d, r, c, e = out["demand"], out["road"], out["cst"], out["economics"]
     print(f"{OUT.relative_to(ROOT)}: {OUT.stat().st_size / 1024:.0f} kB")
     print(f"demand  {d['eup_in']:.0f} in, {d['eup_back']:.0f} back, {d['eup_out']:.0f} out, {d['sites']} sites")

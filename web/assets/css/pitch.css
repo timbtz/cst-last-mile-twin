@@ -110,6 +110,33 @@ a { color: inherit; }
 .chip { font-family: var(--mono); font-size: 10.5px; letter-spacing: .04em; color: var(--text-2); border: 1px solid var(--line-strong);
   border-radius: 999px; padding: 3px 8px; white-space: nowrap; }
 .segrow__t { margin-top: 5px; font-size: 12px; color: var(--muted); }
+/* the bundled tour: stops in order, numbered like the map */
+.stops { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; counter-reset: stop; }
+.facts--3 { grid-template-columns: repeat(3, 1fr); }
+.stops li { display: grid; grid-template-columns: 18px 42px 1fr; gap: 8px; align-items: baseline; font-size: 13.5px; counter-increment: stop; }
+.stops li::before { content: counter(stop); font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--accent); }
+.stops .t { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.stops .k { margin-left: 4px; font-size: 11.5px; color: var(--muted); }
+.stops li { transition: opacity .25s; }
+.stops li[data-i]:not(.done):not(.next) { opacity: .5; }
+.stops li.next b { color: var(--accent); }
+.stops li.run { display: flex; align-items: center; gap: 8px; counter-increment: none; margin-top: 4px; font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.stops li.run::before { content: none; }
+.stops li.run i { width: 14px; height: 4px; border-radius: 2px; }
+/* the truck driving the bundled tour; faces the way it drives */
+.tourtruck { width: 44px; height: 27px; pointer-events: none; filter: drop-shadow(0 1px 3px rgba(0,0,0,.8)); }
+.tourtruck svg { width: 100%; height: 100%; display: block; transition: transform .2s; }
+.tourtruck.left svg { transform: scaleX(-1); }
+/* traditional truck against the hub tour, same stops */
+.vs { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 13px; }
+.vs th, .vs td { padding: 6px 6px; text-align: left; border-top: 1px solid var(--line); vertical-align: top; }
+.vs thead th { border-top: 0; font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; font-weight: 500; }
+.vs tbody th { font-weight: 400; color: var(--muted); font-size: 12px; width: 34%; }
+.vs .vs__road { color: var(--road); }
+.vs .vs__hub { color: var(--accent); }
+.vs td { font-variant-numeric: tabular-nums; font-weight: 600; }
+.tourclock { margin-top: 12px; font-size: 13px; color: var(--text-2); }
+.tourclock b { font-family: var(--mono); font-size: 15px; color: var(--text); }
 .cards3 { display: grid; gap: 10px; margin-top: 14px; }
 .cards3 div { display: grid; grid-template-columns: 28px 1fr; gap: 4px 8px; font-size: 14.5px; line-height: 1.35; color: var(--text-2); }
 .cards3 div span { color: var(--accent); font-family: var(--mono); font-size: 11px; padding-top: 3px; }
@@ -207,13 +234,13 @@ a { color: inherit; }
 .slide .lede { max-width: 40ch; }
 .slide .src { margin-top: 28px; font-size: 12px; color: var(--faint); }
 .good { color: var(--accent); }
-.vs { display: grid; gap: clamp(16px, 3vh, 28px); margin-top: clamp(36px, 7vh, 80px); }
-.vs__row { display: grid; grid-template-columns: 9ch minmax(0, 1fr) max-content; white-space: nowrap; align-items: center; gap: clamp(14px, 2vw, 28px); font-size: clamp(15px, 1.4vw, 20px); color: var(--text-2); }
-.vs__row b { min-width: 5.6em; font-size: clamp(30px, 4.6vw, 72px); font-weight: 600; letter-spacing: -.05em; line-height: 1; color: var(--text); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.vs__row b.good { color: var(--accent); }
-.vs__bar { display: block; height: clamp(34px, 7vh, 72px); border-radius: 8px; transition: width .6s cubic-bezier(.2, .7, .2, 1); }
-.vs__bar--road { background: var(--road); }
-.vs__bar--ours { background: var(--accent); }
+.cmp { display: grid; gap: clamp(16px, 3vh, 28px); margin-top: clamp(36px, 7vh, 80px); }
+.cmp__row { display: grid; grid-template-columns: 9ch minmax(0, 1fr) max-content; white-space: nowrap; align-items: center; gap: clamp(14px, 2vw, 28px); font-size: clamp(15px, 1.4vw, 20px); color: var(--text-2); }
+.cmp__row b { min-width: 5.6em; font-size: clamp(30px, 4.6vw, 72px); font-weight: 600; letter-spacing: -.05em; line-height: 1; color: var(--text); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cmp__row b.good { color: var(--accent); }
+.cmp__bar { display: block; height: clamp(34px, 7vh, 72px); border-radius: 8px; transition: width .6s cubic-bezier(.2, .7, .2, 1); }
+.cmp__bar--road { background: var(--road); }
+.cmp__bar--ours { background: var(--accent); }
 .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: clamp(32px, 6vh, 64px); padding-top: 24px; border-top: 1px solid var(--line); }
 .trio--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .trio b { display: block; font-size: clamp(24px, 3vw, 46px); font-weight: 600; letter-spacing: -.045em; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -228,7 +255,7 @@ a { color: inherit; }
 .more { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 14px; }
 .more summary { cursor: pointer; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-2); }
 .more .levers { margin-top: 16px; }
-@media (max-width: 860px) { .duo, .duo--chart, .trio { grid-template-columns: 1fr; } .vs__row { grid-template-columns: 1fr; gap: 6px; } .vs__row b { text-align: left; } }
+@media (max-width: 860px) { .duo, .duo--chart, .trio { grid-template-columns: 1fr; } .cmp__row { grid-template-columns: 1fr; gap: 6px; } .cmp__row b { text-align: left; } }
 /* chart slides: number and chart share the width evenly, and nothing may run into its neighbour */
 .duo--chart { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(28px, 4vw, 64px); }
 .duo--chart > div { min-width: 0; }

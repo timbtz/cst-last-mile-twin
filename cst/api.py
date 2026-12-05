@@ -281,7 +281,7 @@ def scenario_case_route(case_id: str, req: ZurichRouteRequest):
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"{case_id.replace('/', '_')}_{key}.json"
     if cache.exists():
-        return {**json.loads(cache.read_text()), "cached": True}
+        return {**json.loads(cache.read_text(encoding="utf-8")), "cached": True}
     depot, stops = scenario.routing_instance(con, ship, bundle=req.bundle)
     fleet = routing.fleet_from_inputs(I, req.fleet, shift=(4.0, 16.0), max_shift_h=9.0)
     r = routing.solve(depot, stops, fleet, runtime_s=req.runtime_s, seed=req.seed)
@@ -318,7 +318,7 @@ def scenario_case_hubs(case_id: str, req: HubRequest):
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"hubs_{case_id}_{key}.json"
     if cache.exists():
-        return {**json.loads(cache.read_text()), "cached": True}
+        return {**json.loads(cache.read_text(encoding="utf-8")), "cached": True}
     out = scenario.hub_options(I, con, case_id, fleet, runtime_s=req.runtime_s, hub_ids=req.hubs)
     RUNS.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(out))
@@ -350,7 +350,7 @@ def scenario_case_microhubs(case_id: str, req: MicrohubRequest):
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"micro_{case_id}_{key}.json"
     if cache.exists():
-        return {**json.loads(cache.read_text()), "cached": True}
+        return {**json.loads(cache.read_text(encoding="utf-8")), "cached": True}
     try:
         out = scenario.microhubs(I, con, case_id, req.cst_hub, req.microhubs, direct_fleet=req.direct_fleet,
                                  hour=req.hour, runtime_s=req.runtime_s)
@@ -420,7 +420,7 @@ def compare(case_id: str, req: CompareRequest):
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"compare_{case_id}_{key}.json"
     if cache.exists():
-        return {**json.loads(cache.read_text()), "cached": True}
+        return {**json.loads(cache.read_text(encoding="utf-8")), "cached": True}
     out = scenario.compare_options(I, con, case_id, shippers=req.shippers, road_fleet=req.road_fleet, cst_fleet=req.cst_fleet,
                                    hubs=req.hubs, runtime_s=req.runtime_s, hour=req.hour)
     RUNS.mkdir(parents=True, exist_ok=True)
@@ -442,7 +442,7 @@ def scenario_case_bundling(case_id: str, req: BundlingRequest):
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"bundling_{case_id}_{key}.json"
     if cache.exists():
-        return {**json.loads(cache.read_text()), "cached": True}
+        return {**json.loads(cache.read_text(encoding="utf-8")), "cached": True}
     out = scenario.bundling(I, con, case_id, fleet_ids=req.fleet, runtime_s=req.runtime_s)
     RUNS.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(out))
@@ -566,7 +566,7 @@ def network_design(req: DesignRequest):
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"design_{key}.json"
     if cache.exists():
-        return {**json.loads(cache.read_text()), "cached": True}
+        return {**json.loads(cache.read_text(encoding="utf-8")), "cached": True}
     unknown = [k for k in req.overrides if k not in I.params]
     if unknown:
         raise HTTPException(422, f"unknown parameter(s): {unknown}")

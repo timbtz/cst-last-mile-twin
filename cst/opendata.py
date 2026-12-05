@@ -22,7 +22,7 @@ PEAK_KMH = 17.0               # TomTom Zurich 2025, 17:00 (calibration point at 
 @lru_cache(maxsize=None)
 def load(name: str) -> dict | None:
     p = DIR / f"{name}.json"
-    return json.loads(p.read_text()) if p.exists() else None
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
 
 def available() -> bool:

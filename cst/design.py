@@ -94,7 +94,7 @@ def candidate_sites(con: sqlite3.Connection, P: dict, k: int = 10) -> list[dict]
     """Micro-hub candidates from OSM: largest logistics/warehouse/industrial sites and parking garages, spread out."""
     if not SITES.exists():
         return []
-    sites = json.loads(SITES.read_text())["sites"]
+    sites = json.loads(SITES.read_text(encoding="utf-8"))["sites"]
     ranked = sorted(sites, key=lambda s: (KIND_RANK.get(s["kind"], 9), -(s.get("bbox_m2") or 0)))[:60]
     chosen: list[dict] = []
     for s in ranked:                                   # farthest-point thinning: at least 1.2 km apart
