@@ -232,21 +232,22 @@
           <p class="lede" id="pay-line"></p>
           <div class="presets" data-presets>
             <button type="button" data-preset="flat">Road cost flat</button>
-            <button type="button" data-preset="base" class="on">Road +2% a year</button>
+            <button type="button" data-preset="base" class="on">Road +1.5% a year, as since 2016</button>
             <button type="button" data-preset="plus5">Road +5% a year</button>
-            <button type="button" data-preset="co2">+ CO₂ at CHF 200 a tonne</button>
+            <button type="button" data-preset="co2">+ CO₂ at CHF 120 a tonne</button>
           </div>
           <label class="toggle"><input type="checkbox" id="c-build" checked> Count the construction cost</label>
           <details class="more">
             <summary>Change an assumption</summary>
             <div class="levers">
-              <div class="lever"><label for="l-grow">Truck cost growth a year<output id="l-grow-o"></output></label><input type="range" id="l-grow" min="0" max="8" step="0.25" value="2"></div>
-              <div class="lever"><label for="l-co2">Price on CO₂<output id="l-co2-o"></output></label><input type="range" id="l-co2" min="0" max="600" step="10" value="0"></div>
+              <div class="lever"><label for="l-grow">Truck cost growth a year<output id="l-grow-o"></output></label><input type="range" id="l-grow" min="0" max="8" step="0.25" value="1.5"><div class="refs" data-refs="l-grow"></div></div>
+              <div class="lever"><label for="l-co2">Price on CO₂<output id="l-co2-o"></output></label><input type="range" id="l-co2" min="0" max="1000" step="10" value="0"><div class="refs" data-refs="l-co2"></div></div>
               <div class="lever"><label for="ckm-b">Tunnel cost per km<output id="ckm-b-o"></output></label><input type="range" id="ckm-b" min="8" max="60" step="1"></div>
-              <div class="lever"><label for="l-term">Financing term<output id="l-term-o"></output></label><input type="range" id="l-term" min="20" max="60" step="5"></div>
-              <div class="lever"><label for="l-rate">Interest<output id="l-rate-o"></output></label><input type="range" id="l-rate" min="1" max="7" step="0.25"></div>
+              <div class="lever"><label for="l-term">Financing term<output id="l-term-o"></output></label><input type="range" id="l-term" min="20" max="100" step="5"><div class="refs" data-refs="l-term"></div></div>
+              <div class="lever"><label for="l-rate">Interest<output id="l-rate-o"></output></label><input type="range" id="l-rate" min="0.5" max="10" step="0.1"><div class="refs" data-refs="l-rate"></div></div>
               <div class="lever"><label for="l-vol">Pallets a day through the system<output id="l-vol-o"></output></label><input type="range" id="l-vol" min="2000" max="60000" step="500"></div>
             </div>
+            <div class="src">Reference points: Swiss road transport cost index (KBOB/ASTAG, 2010 to 2026), Swiss CO₂ levy (BAFU), EU allowance price late 2026, climate cost rate for transport (ARE, 2021), Confederation 10-year yield (December 2026), grid return on capital set by UVEK for 2027, Channel Tunnel concession, Gotthard base tunnel design life. The 4% and 40 years we start from are our own assumption.</div>
           </details>
         </div>
         <div class="fig fig--bare"><svg id="traj" viewBox="0 0 720 320"></svg><div class="key" id="traj-key"></div></div>
@@ -265,9 +266,9 @@
           <p class="lede" id="p-line"></p>
           <div class="presets" data-presets>
             <button type="button" data-preset="flat">Road cost flat</button>
-            <button type="button" data-preset="base" class="on">Road +2% a year</button>
+            <button type="button" data-preset="base" class="on">Road +1.5% a year, as since 2016</button>
             <button type="button" data-preset="plus5">Road +5% a year</button>
-            <button type="button" data-preset="co2">+ CO₂ at CHF 200 a tonne</button>
+            <button type="button" data-preset="co2">+ CO₂ at CHF 120 a tonne</button>
           </div>
           <div class="trio trio--2">
             <div><b id="p-now"></b><span class="mono">against the truck in year one</span></div>

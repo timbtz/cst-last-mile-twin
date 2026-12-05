@@ -166,7 +166,14 @@ function panels() {
   const q = D.demand.paying, E = D.economics, T = D.tunnel;
   const chosen = D.hubs.options.find(o => o.chosen);
   const L = { vol: $('#l-vol'), grow: $('#l-grow'), co2: $('#l-co2'), term: $('#l-term'), rate: $('#l-rate'), build: $('#c-build') }, CK = [$('#ckm-a'), $('#ckm-b')];
-  const PRESETS = { flat: { grow: 0, co2: 0 }, base: { grow: 2, co2: 0 }, plus5: { grow: 5, co2: 0 }, co2: { grow: 2, co2: 200 } };
+  const PRESETS = { flat: { grow: 0, co2: 0 }, base: { grow: 1.5, co2: 0 }, plus5: { grow: 5, co2: 0 }, co2: { grow: 1.5, co2: 120 } };
+  // sourced reference points for each lever (value, label); the page lists the sources under the levers
+  const REFS = {
+    'l-grow': [[1, '1.0%: cost index 2010–26'], [1.5, '1.5%: 2016–26'], [4.5, '4.5%: the 2023 jump']],
+    'l-co2': [[90, '90: EU allowance (EUR)'], [120, '120: Swiss CO₂ levy'], [430, '430: climate cost, ARE']],
+    'l-rate': [[0.6, '0.6%: Confederation 10-year'], [3.3, '3.3%: regulated grid return'], [4, '4%: our assumption']],
+    'l-term': [[40, '40: our assumption'], [55, '55: Channel Tunnel, original'], [100, '100: Gotthard design life']],
+  };
   let ckm = T.capex_per_km;
   L.vol.value = Math.round(q / 500) * 500; L.term.value = T.life_years; L.rate.value = T.interest * 100;
   const CHAIN_GROWTH = 0.01, Y0 = 2027;            // our chain grows with wages; it has no fuel and little distance
@@ -248,6 +255,11 @@ function panels() {
   for (const b of $$('#ckm-refs button')) b.addEventListener('click', () => { ckm = +b.dataset.ckm; update(); });
   const fin = () => { T.life_years = +L.term.value; T.interest = +L.rate.value / 100; refinance(); update(); };
   L.term.addEventListener('input', fin); L.rate.addEventListener('input', fin); L.build.addEventListener('change', update);
+  for (const box of $$('[data-refs]')) {
+    const input = $(`#${box.dataset.refs}`);
+    box.innerHTML = REFS[box.dataset.refs].map(([v, label]) => `<button type="button" data-ref="${v}">${label}</button>`).join('');
+    for (const b of $$('button', box)) b.addEventListener('click', () => { input.value = b.dataset.ref; input.dispatchEvent(new Event('input')); });
+  }
   const mark = name => $$('[data-preset]').forEach(x => x.classList.toggle('on', x.dataset.preset === name));
   for (const el of [L.vol, L.grow, L.co2]) el.addEventListener('input', () => { mark(null); update(); });
   for (const b of $$('[data-preset]')) b.addEventListener('click', () => {
