@@ -4,7 +4,7 @@
  */
 import { createCityMap, fc, point, line, reduced } from '../lib/citymap.js';
 import { fmt, clock } from '../lib/format.js';
-import { drawClock, drawStack, drawSegBars, drawVolume, drawYears, segColor } from './charts.js';
+import { drawClock, drawTrajectory, drawCumulative, segColor } from './charts.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -17,6 +17,13 @@ const FORMATS = {
   text: v => v, pct0: v => `${fmt(v * 100, 0)}%`, pctinv: v => `${fmt((1 - v) * 100, 0)}%`, t: v => fmt(v / 1000, 1),
 };
 
+// where each approach's freight starts from, for the wide view (schematic: direction, not route)
+const FAR = {
+  west: [{ name: 'Basel · Rhine ports · Germany · France', p: [7.6, 47.56] }, { name: 'Bern · Romandie · Mittelland', p: [7.45, 46.96] }],
+  north: [{ name: 'Schaffhausen · southern Germany', p: [8.64, 47.74] }],
+  northeast: [{ name: 'St. Gallen · Lake Constance · Austria', p: [9.37, 47.44] }],
+  south: [{ name: 'Gotthard · Italy · Central Switzerland', p: [8.6, 46.72] }],
+};
 const HUB_COLORS = ['#35d399', '#5ad1ff', '#ffd166', '#b394ff'];
 let D, city, MAP, state = { step: 'hero', t: 6, hidden: new Set(['build']) };
 
@@ -84,13 +91,14 @@ function texts() {
   $('#peak-hour').textContent = `${clock(peak)}–${clock(peak + 1)}`;
 
   const chosen = D.hubs.options.find(o => o.chosen);
-  $('#hub-title').textContent = chosen.hubs.length === 1 ? `One hub: ${chosen.label}.` : `${['', '', 'Two', 'Three', 'Four'][chosen.hubs.length]} hubs on one line: ${chosen.label}.`;
-  $('#hub-line').innerHTML = `It earns <b>CHF ${fmt(chosen.margin_day, 0)}</b> a day against the truck over ${fmt(chosen.tunnel_km, 0)} km of tunnel, so it can pay <b>CHF ${fmt(chosen.afford_per_km / 1e6, 1)} m per km</b>. The runners-up:`;
-  hubRows($('#hub-bars'), null, 5);
+  $('#hub-title').textContent = `${chosen.label}.`;
+  hubTexts();
   const total = D.streams.reduce((a, t) => a + t.eup_in + t.eup_out, 0);
-  $('#streams').innerHTML = D.streams.map(t => `<div class="segrow"><div class="segrow__h"><i style="background:${t.color}"></i>${t.label} · ${t.via}<b>${fmt(t.eup_in + t.eup_out, 0)}</b></div>
-    <div class="segrow__m"><span class="chip">${fmt((t.eup_in + t.eup_out) / total * 100, 0)}%</span><span class="chip">${t.entry ? `by truck to hub ${D.hubById.get(t.entry).name}` : 'through the tunnel'}</span></div>
+  $('#streams-far').innerHTML = D.streams.map(t => `<div class="segrow"><div class="segrow__h"><i style="background:${t.color}"></i>${t.label}<b>${fmt((t.eup_in + t.eup_out) / total * 100, 0)}%</b></div>
+    <div class="segrow__m"><span class="chip">${fmt(t.eup_in, 0)} in</span><span class="chip">${fmt(t.eup_out, 0)} out</span></div>
     <div class="segrow__t">${t.sources}</div></div>`).join('');
+  $('#streams').innerHTML = D.streams.map(t => `<div class="segrow"><div class="segrow__h"><i style="background:${t.color}"></i>${t.origin.name} · ${t.via}<b>${fmt(t.eup_in + t.eup_out, 0)}</b></div>
+    <div class="segrow__m"><span class="chip">${t.entry ? `by truck to hub ${D.hubById.get(t.entry).name}` : 'through the tunnel'}</span></div></div>`).join('');
   $('#line-hubs').innerHTML = D.line.hubs.map(h => `<div class="segrow"><div class="segrow__h"><i style="background:${D.hubColor.get(h.id)}"></i>Hub ${h.name}<b>${fmt(h.eup, 0)}</b></div>
     <div class="segrow__m"><span class="chip">${fmt(h.sites, 0)} sites</span>${D.streams.filter(t => t.entry === h.id).map(t => `<span class="chip">takes in ${t.label.toLowerCase()}</span>`).join('')}</div></div>`).join('');
 
@@ -115,6 +123,25 @@ function texts() {
     'Map: <span id="foot-attr"></span>'].map(t => `<div>${t}</div>`).join('');
 }
 
+/** The chosen line and its rivals; depends on how the tunnel is financed. */
+function hubTexts() {
+  const chosen = D.hubs.options.find(o => o.chosen), T = D.tunnel;
+  $('#hub-line').innerHTML = `It earns <b>CHF ${fmt(chosen.margin_day, 0)}</b> a day against the truck over ${fmt(chosen.tunnel_km, 0)} km of tunnel, so it can pay <b>CHF ${fmt(chosen.afford_per_km / 1e6, 1)} m per km</b>. Against the best line from every other start, from two ends, and with no approach tunnel:`;
+  const two = D.hubs.options.filter(o => o.best_of_anchor && o.anchor.length === 2).sort((x, y) => y.afford_per_km - x.afford_per_km)[0];
+  hubRows($('#hub-bars'), null, 7, o => o.chosen || o === two || (o.best_of_anchor && o.anchor.length < 2));
+  $('#hub-basis').textContent = `${fmt(D.economics.days, 0)} operating days a year. Tunnel financed over ${T.life_years} years at ${fmt(T.interest * 100, 2)}%, plus ${fmt(T.opex_share * 100, 1)}% a year for upkeep.`;
+}
+/** Financing changed: what every line can pay per km changes with it. */
+function refinance() {
+  const E = D.economics, T = D.tunnel;
+  E.annual_factor = annuity(T.interest, T.life_years) + T.opex_share;
+  for (const o of D.hubs.options) o.afford_per_km = o.margin_day * E.days / (o.tunnel_km * E.annual_factor);
+  E.afford_per_km = D.hubs.options.find(o => o.chosen).afford_per_km;
+  hubTexts();
+  searchInit();
+  if (state.step === 'hubs') apply('hubs');
+}
+
 /* ───────────────────────── panels: money and the tunnel ───────────────────────── */
 
 const annuity = (i, n) => i / (1 - (1 + i) ** -n);
@@ -124,8 +151,8 @@ const upsideOf = (o, ckm) => D.road.per_eup - o.chain_excl_per_eup - tunnelPerPa
 const signed = (v, d = 2) => `${v < 0 ? '−' : '+'}CHF ${fmt(Math.abs(v), d)}`;
 
 /** Lines ranked by what they can pay per km of tunnel; with a tunnel cost, also what is left after paying it. */
-function hubRows(container, ckm, limit = 99) {
-  const rows = D.hubs.options.map(o => ({ o, up: ckm ? upsideOf(o, ckm) : 0 })).sort((a, b) => b.o.afford_per_km - a.o.afford_per_km);
+function hubRows(container, ckm, limit = 99, pick = () => true) {
+  const rows = D.hubs.options.filter(pick).map(o => ({ o, up: ckm ? upsideOf(o, ckm) : 0 })).sort((a, b) => b.o.afford_per_km - a.o.afford_per_km);
   const span = Math.max(...rows.map(r => r.o.afford_per_km), 1), yr = D.demand.paying * D.economics.days / 1e6;
   container.innerHTML = rows.slice(0, limit).map((r, i) => `<div style="display:grid;grid-template-columns:1fr auto;gap:2px 10px;margin-top:10px;font-size:13.5px;align-items:baseline">
     <span style="color:${i ? 'var(--text-2)' : 'var(--text)'};font-weight:${i ? 400 : 600}">${r.o.label}${r.o.chosen ? ' <span class="chip">on the map</span>' : ''}</span>
@@ -136,89 +163,100 @@ function hubRows(container, ckm, limit = 99) {
 }
 
 function panels() {
-  const q = D.demand.paying, r = D.road.parts, c = D.cst.parts, E = D.economics, T = D.tunnel;
+  const q = D.demand.paying, E = D.economics, T = D.tunnel;
   const chosen = D.hubs.options.find(o => o.chosen);
-  const L = { vol: $('#l-vol'), grow: $('#l-grow'), shock: $('#l-shock') }, CK = [$('#ckm-a'), $('#ckm-b')];
-  const PRESETS = { base: { grow: 2, shock: 0, year: null }, pricing: { grow: 2, shock: 15, year: 2030 }, strict: { grow: 3, shock: 25, year: 2032 } };
-  let shockYear = null, ckm = T.capex_per_km;
-  L.vol.value = Math.round(q / 500) * 500;
-  const years = Array.from({ length: 19 }, (_, i) => 2027 + i);
-  const CHAIN_GROWTH = 0.01;                       // labour-driven; the chain has no fuel and little distance
+  const L = { vol: $('#l-vol'), grow: $('#l-grow'), co2: $('#l-co2'), term: $('#l-term'), rate: $('#l-rate'), build: $('#c-build') }, CK = [$('#ckm-a'), $('#ckm-b')];
+  const PRESETS = { flat: { grow: 0, co2: 0 }, base: { grow: 2, co2: 0 }, plus5: { grow: 5, co2: 0 }, co2: { grow: 2, co2: 200 } };
+  let ckm = T.capex_per_km;
+  L.vol.value = Math.round(q / 500) * 500; L.term.value = T.life_years; L.rate.value = T.interest * 100;
+  const CHAIN_GROWTH = 0.01, Y0 = 2027;            // our chain grows with wages; it has no fuel and little distance
+  const money = (v, d = 0) => `${v < 0 ? '−' : '+'}CHF ${Math.abs(v) >= 1000 ? `${fmt(Math.abs(v) / 1000, 2)} bn` : `${fmt(Math.abs(v), d)} m`}`;
+
+  // on the route: fixed numbers
+  const saved = D.road.per_eup - D.cst.per_eup_excl, lessKm = 1 - (D.cst.km + D.line.feeder_km) / D.road.km, lessCo2 = 1 - D.cst.co2_kg / D.road.co2_kg;
+  $('#c8 h2').textContent = `Same freight. ${fmt(saved / D.road.per_eup * 100, 0)}% cheaper on the route.`;
+  $('#r-truck').textContent = `CHF ${fmt(D.road.per_eup, 2)}`;
+  $('#r-ours').textContent = `CHF ${fmt(D.cst.per_eup_excl, 2)}`;
+  $('#r-bar').style.width = `${(D.cst.per_eup_excl / D.road.per_eup * 100).toFixed(1)}%`;
+  $('#r-year').textContent = money(saved * q * E.days / 1e6, 1);
+  $('#r-km').textContent = `−${fmt(lessKm * 100, 0)}%`;
+  $('#r-co2').textContent = `−${fmt(lessCo2 * 100, 0)}%`;
 
   const update = () => {
     for (const el of CK) el.value = ckm / 1e6;
-    const capex = chosen.tunnel_km * ckm, label = `CHF ${fmt(ckm / 1e6, 0)} m · ${fmt(chosen.tunnel_km, 0)} km = CHF ${fmt(capex / 1e9, 2)} bn`;
-    $('#ckm-a-o').textContent = label; $('#ckm-b-o').textContent = label;
+    const capex = chosen.tunnel_km * ckm, term = T.life_years;
+    $('#ckm-a-o').textContent = `CHF ${fmt(ckm / 1e6, 0)} m`;
+    $('#ckm-b-o').textContent = `CHF ${fmt(ckm / 1e6, 0)} m · ${fmt(chosen.tunnel_km, 0)} km = CHF ${fmt(capex / 1e9, 2)} bn`;
 
-    // money: upside against the truck with the whole tunnel on our own pallets
-    const tun = tunnelPerPallet(chosen, ckm), up = upsideOf(chosen, ckm), all = D.cst.per_eup_excl + tun;
-    $('#up-n').innerHTML = `${signed(up)}<small>per pallet, ${up >= 0 ? 'cheaper than' : 'more than'} the truck</small>`;
-    $('#up-n').className = `big ${up >= 0 ? 'big--good' : 'big--bad'}`;
-    $('#up-chain').textContent = `CHF ${fmt(all, 2)}`;
-    $('#up-pct').textContent = `${up >= 0 ? '−' : '+'}${fmt(Math.abs(up) / D.road.per_eup * 100, 0)}%`;
-    $('#up-chain-day').textContent = `CHF ${fmt(all * q, 0)}`;
-    $('#up-day').textContent = signed(up * q, 0);
-    const best = [...hubRows($('#hub-table'), ckm)].sort((a, b) => b.up - a.up)[0];
-    const flip = (D.road.per_eup - chosen.chain_excl_per_eup) * q * E.days / (chosen.tunnel_km * (annuity(T.interest, T.life_years) + T.opex_share));
-    $('#up-line').innerHTML = (up >= 0 ? `<b>${signed(up * q * E.days / 1e6, 1)} m a year</b> against the truck, on Zurich's volume alone. `
-      : `<span class="bad">${signed(up * q * E.days / 1e6, 1)} m a year</span> on Zurich's volume alone. `)
-      + `The chain wins below <b>CHF ${fmt(flip / 1e6, 0)} m per km</b>. Most money left at this cost: <b>${best.o.label}</b>.`;
-    drawStack($('#stack'), $('#stack-key'), {
-      road: [{ k: 'Driver and vehicle time', v: r.time / q, c: '#ff8a4c' }, { k: 'Distance', v: r.km / q, c: '#ffb38a' },
-        { k: 'Congestion and fuel surcharge', v: r.surcharge / q, c: '#ffd9c2' }, { k: 'Loading', v: r.handling / q, c: '#8a97a4' }],
-      chain: [{ k: 'Last mile', v: (c.routing_km + c.routing_time) / q, c: '#5ad1ff' }, { k: 'Three handling steps', v: c.handling / q, c: '#b394ff' }, { k: 'Trucks to the hub, other approaches', v: c.feeder / q, c: '#ffb38a' },
-        { k: 'Hub rent and fit-out', v: (c.rent + c.capital) / q, c: '#e8edf2' }, { k: 'Tunnel', v: tun, c: '#35d399' }],
-      upside: up,
-    });
-    drawSegBars($('#segbars'), D.segments.map(s => ({ id: s.id, label: s.label, v: s.x_max - tun, q: s.eup_in + s.eup_out })).sort((a, b) => b.v - a.v));
+    // the tunnel: what the line can pay, and what is left at a given cost
+    const up = upsideOf(chosen, ckm), flip = chosen.afford_per_km;
+    $('#t-afford').innerHTML = `CHF ${fmt(flip / 1e6, 1)} m<small>per kilometre of tunnel</small>`;
+    $('#t-basis').textContent = `${fmt(chosen.tunnel_km, 0)} km from ${D.line.nodes[0].name} to ${D.line.nodes.at(-1).name}, financed over ${term} years at ${fmt(T.interest * 100, 2)}%. Built for less, every franc below is profit.`;
+    $('#t-after').innerHTML = `${money(up * q * E.days / 1e6, 1)}<small>a year against the truck, ${fmt(chosen.tunnel_km, 0)} km at CHF ${fmt(ckm / 1e6, 0)} m = CHF ${fmt(capex / 1e9, 2)} bn</small>`;
+    $('#t-after').className = `big ${up >= 0 ? 'big--good' : 'big--bad'}`;
 
-    // the tunnel as an investment: a fixed annual cost, spread over the pallets that use it
-    const vol = +L.vol.value, g = +L.grow.value / 100, shock = +L.shock.value / 100;
-    const sy = shock > 0 ? (shockYear || 2030) : null;
-    const annual = capex * (annuity(T.interest, T.life_years) + T.opex_share);
-    const truck = years.map(y => D.road.per_eup * (1 + g) ** (y - 2027) * (sy && y >= sy ? 1 + shock : 1));
-    const city = years.map(y => D.cst.per_eup_excl * (1 + CHAIN_GROWTH) ** (y - 2027));
-    const xReq = annual / (vol * E.days);
-    const chain = city.map(v => v + xReq);
-    const cross = years.find((y, i) => chain[i] <= truck[i]) ?? null;
-    const xNow = truck[0] - city[0], iLater = years.indexOf(2040), xLater = truck[iLater] - city[iLater];
-    const need = annual / (xNow * E.days), needLater = annual / (xLater * E.days);
-    $('#l-vol-o').textContent = `${fmt(vol, 0)} · CHF ${fmt(xReq, 0)} a pallet`;
+    // year by year: the same demand by truck only or by our system (CHF m)
+    const vol = +L.vol.value, k = vol / q, g = +L.grow.value / 100, co2 = +L.co2.value, build = L.build.checked;
+    const years = Array.from({ length: term + 6 }, (_, i) => Y0 + i), debt = capex * annuity(T.interest, term), upkeep = capex * T.opex_share;
+    const tCO2 = kg => kg / 1000 * E.days * k;
+    const run = (gr, price) => {
+      const truck = years.map((y, i) => (D.road.per_eup * vol * E.days * (1 + gr) ** i + price * tCO2(D.road.co2_kg)) / 1e6);
+      const ours = years.map((y, i) => (D.cst.per_eup_excl * vol * E.days * (1 + CHAIN_GROWTH) ** i + price * tCO2(D.cst.co2_kg) + (build ? (i < term ? debt : 0) + upkeep : 0)) / 1e6);
+      let acc = 0;
+      const cum = years.map((y, i) => (acc += truck[i] - ours[i]));
+      return { truck, ours, cum, over: cum[term - 1] };
+    };
+    const R = run(g, co2), gap = R.truck.map((v, i) => v - R.ours[i]);
+    const from = gap.findIndex((v, i) => v >= 0 && gap.slice(i).every(x => x >= 0)), cross = from < 0 ? null : years[from];
+    const back = R.cum.findIndex((v, i) => v >= 0 && R.cum.slice(i).every(x => x >= 0)), payback = back < 0 ? null : years[back];
+    const solve = (f, hi) => { if (f(0) >= 0) return 0; if (f(hi) < 0) return null; let a = 0, b = hi; for (let n = 0; n < 40; n++) { const mid = (a + b) / 2; f(mid) >= 0 ? b = mid : a = mid; } return b; };
+    const gNeed = solve(x => run(x, co2).over, 0.2), cNeed = solve(x => run(g, x).over, 5000);
+    $('#l-vol-o').textContent = `${fmt(vol, 0)}`;
     $('#l-grow-o').textContent = `${fmt(g * 100, 2)}% a year`;
-    $('#l-shock-o').textContent = shock > 0 ? `+${fmt(shock * 100, 0)}% from ${sy}` : 'none';
-    drawVolume($('#volume'), { annual, days: E.days, xMax: xNow, xMaxLater: xLater, laterYear: 2040, ours: q, chosen: vol, need, capacity: D.capacity.system_day });
-    drawYears($('#years'), $('#years-key'), { years, truck, chain, cross, shockYear: sy });
-    $('#need-n').innerHTML = `${fmt(need, 0)}<small>pallets a day</small>`;
-    $('#need-n').className = `big ${need <= q ? 'big--good' : need <= D.capacity.system_day ? '' : 'big--bad'}`;
-    const times = need / q, share = need / D.capacity.system_day;
-    $('#need-line').innerHTML = `That is <b>${fmt(times, 1)}×</b> the Zurich B2B volume in this model and <b>${fmt(share * 100, 0)}%</b> of the tunnel's capacity. `
-      + (cross === years[0] ? `At ${fmt(vol, 0)} pallets a day the chain is already cheaper than the truck.`
-        : cross ? `At ${fmt(vol, 0)} pallets a day the chain overtakes the truck in <b>${cross}</b>.`
-          : `<span class="bad">At ${fmt(vol, 0)} pallets a day the truck stays cheaper through 2045.</span>`)
-      + ` By 2040 the break-even falls to ${fmt(needLater, 0)}.`;
-    answers({ need, up, ckm, flip, chosen });
+    $('#l-co2-o').textContent = co2 ? `CHF ${fmt(co2, 0)} a tonne` : 'none';
+    $('#l-term-o').textContent = `${term} years`;
+    $('#l-rate-o').textContent = `${fmt(T.interest * 100, 2)}%`;
+    for (const el of [$('#ckm-b'), L.term, L.rate]) el.disabled = !build;
+    const scen = `Road cost +${fmt(g * 100, 1)}% a year${co2 ? `, CO₂ at CHF ${fmt(co2, 0)} a tonne` : ''}`;
+    const fin = build ? `tunnel at CHF ${fmt(ckm / 1e6, 0)} m per km over ${term} years at ${fmt(T.interest * 100, 2)}%` : 'construction not counted';
+
+    drawTrajectory($('#traj'), $('#traj-key'), { years, truck: R.truck, ours: R.ours, cross, debtEnd: Y0 + term, build });
+    $('#pay-n').textContent = cross === Y0 ? 'Day one' : cross ? `${cross}` : 'Never';
+    $('#pay-n').className = `big ${cross && cross <= Y0 + term ? 'big--good' : 'big--bad'}`;
+    $('#pay-k').textContent = cross ? 'Cheaper than the truck from' : `Cheaper than the truck by ${years.at(-1)}`;
+    $('#pay-line').textContent = `${scen}; ${fin}.`;
+
+    drawCumulative($('#cum'), { years, cum: R.cum, payback });
+    $('#p-cum-k').textContent = `Against the truck over ${term} years`;
+    $('#p-cum').textContent = money(R.over);
+    $('#p-cum').className = `big ${R.over >= 0 ? 'big--good' : 'big--bad'}`;
+    $('#p-line').textContent = `${scen}; ${fin}.${payback && payback > Y0 && R.over >= 0 ? ` Early losses are recovered in ${payback}.` : ''}`;
+    $('#p-now').textContent = money(gap[0], 1);
+    $('#p-req').textContent = gNeed === 0 ? 'Already there' : gNeed == null ? 'Over +20%' : `+${fmt(gNeed * 100, 1)}% a year`;
+    $('#p-req-k').textContent = gNeed === 0 ? `pays for itself within ${term} years` : `road cost growth at which it pays for itself${cNeed && cNeed > co2 ? `, or CO₂ at CHF ${fmt(Math.ceil(cNeed / 10) * 10, 0)} a tonne` : ''}`;
+
+    // the answer
+    $('#a1-h').textContent = `CHF ${fmt(saved, 2)} a pallet cheaper.`;
+    $('#a1').textContent = `CHF ${fmt(D.cst.per_eup_excl, 2)} against ${fmt(D.road.per_eup, 2)} by truck. Every window met.`;
+    $('#a2-h').textContent = `Pays CHF ${fmt(flip / 1e6, 1)} m per km.`;
+    $('#a2').textContent = `The best of ${fmt(D.hubs.screen.n, 0)} lines: ${chosen.label}.`;
+    $('#a3-h').textContent = R.over >= 0 ? `${money(R.over)} over ${term} years.` : gNeed ? `Pays for itself at +${fmt(gNeed * 100, 1)}% a year.` : `${money(R.over)} over ${term} years.`;
+    $('#a3').textContent = R.over >= 0 ? `${scen}; ${fin}.` : `Road cost growth needed over ${term} years; ${fin}. At +${fmt(g * 100, 1)}% it ends ${money(R.over)}.`;
   };
   for (const el of CK) el.addEventListener('input', () => { ckm = +el.value * 1e6; update(); });
   $('#ckm-refs').innerHTML = Object.entries(T.capex_per_km_refs || {}).map(([k, v]) => `<button type="button" data-ckm="${v}">${k[0].toUpperCase() + k.slice(1)}: ${fmt(v / 1e6, 0)} m</button>`).join('');
   for (const b of $$('#ckm-refs button')) b.addEventListener('click', () => { ckm = +b.dataset.ckm; update(); });
-  for (const el of Object.values(L)) el.addEventListener('input', () => { $$('#presets button').forEach(b => b.classList.remove('on')); update(); });
-  for (const b of $$('#presets button')) b.addEventListener('click', () => {
+  const fin = () => { T.life_years = +L.term.value; T.interest = +L.rate.value / 100; refinance(); update(); };
+  L.term.addEventListener('input', fin); L.rate.addEventListener('input', fin); L.build.addEventListener('change', update);
+  const mark = name => $$('[data-preset]').forEach(x => x.classList.toggle('on', x.dataset.preset === name));
+  for (const el of [L.vol, L.grow, L.co2]) el.addEventListener('input', () => { mark(null); update(); });
+  for (const b of $$('[data-preset]')) b.addEventListener('click', () => {
     const p = PRESETS[b.dataset.preset];
-    L.grow.value = p.grow; L.shock.value = p.shock; shockYear = p.year;
-    $$('#presets button').forEach(x => x.classList.toggle('on', x === b));
+    L.grow.value = p.grow; L.co2.value = p.co2;
+    mark(b.dataset.preset);
     update();
   });
   update();
-}
-
-function answers({ need, up, ckm, flip, chosen }) {
-  const q = D.demand.paying;
-  $('#a1').innerHTML = `<b>CHF ${fmt(D.cst.per_eup_excl, 2)}</b> a pallet from ${chosen.hubs.length === 1 ? 'one hub' : `${chosen.hubs.length} hubs`} against <b>CHF ${fmt(D.road.per_eup, 2)}</b> by truck, `
-    + `with ${fmt((1 - (D.cst.km + D.line.feeder_km) / D.road.km) * 100, 0)}% fewer kilometres on the road and ${fmt((1 - D.cst.co2_kg / D.road.co2_kg) * 100, 0)}% less CO₂. Every window is met.`;
-  $('#a2-h').textContent = up >= 0 ? `Tunnel included, we are CHF ${fmt(up, 2)} a pallet cheaper.` : `Tunnel included, we are CHF ${fmt(-up, 2)} a pallet dearer.`;
-  $('#a2').innerHTML = `At CHF ${fmt(ckm / 1e6, 0)} m per km of tunnel, carried by Zurich's pallets alone. The chain beats the truck below <b>CHF ${fmt(flip / 1e6, 0)} m per km</b>. The line ${chosen.label} can pay the most per km of all ${fmt(D.hubs.screen.n, 0)} lines tested.`;
-  $('#a3-h').textContent = need <= q ? 'Zurich alone fills it.' : `It needs ${fmt(Math.round(need / 500) * 500, 0)} pallets a day.`;
-  $('#a3').innerHTML = `Zurich's business freight in this model supplies <b>${fmt(q, 0)}</b>. Every pallet from other hubs on the line lowers the tunnel share, and the return direction still runs <b>${fmt((1 - D.demand.return_share) * 100, 0)}% empty</b>.`;
 }
 
 /* ───────────────────────── chapters and steps ───────────────────────── */
@@ -262,7 +300,8 @@ const VIEWS = {
   hero: { center: [8.5405, 47.3745], zoom: 13.6, pitch: 58, bearing: -18 },
   corridor: { bounds: [[7.76, 47.24], [8.66, 47.5]] },
   agglo: { bounds: [[8.37, 47.29], [8.68, 47.475]] },
-  streams: { bounds: [[8.2, 47.2], [8.74, 47.53]] },
+  streams: { bounds: [[8.06, 47.2], [8.74, 47.53]] },
+  far: { bounds: [[7.35, 46.68], [9.45, 47.78]] },
   city: { bounds: [[8.44, 47.325], [8.63, 47.44]] },
   ops: { center: [8.53, 47.392], zoom: 11.7, pitch: 45, bearing: -12 },
 };
@@ -281,10 +320,11 @@ const STEPS = {
   day: { view: 'agglo', sites: ['time'], munis: true, legend: ALL, clock: 'open' },
   back: { view: 'agglo', sites: ['out'], munis: true, tunnel: true, hubs: 'chosen', hud: () => [fmt(D.demand.eup_total_out, 0), 'pallets a day back out of the city'] },
   tunnel: { view: 'corridor', sites: ['faint'], tunnel: true, origin: true, hubs: 'chosen', hud: () => [`${fmt(D.capacity.per_hour_dir, 0)}<small>/h</small>`, 'pallets each way, day and night'] },
-  streams: { view: 'streams', sites: ['stream'], origin: true, streams: true, hud: () => [`${fmt((D.streams[0].eup_in + D.streams[0].eup_out) / D.streams.reduce((a, t) => a + t.eup_in + t.eup_out, 0) * 100, 0)}%`, 'of the pallets come from the west; the rest from three other sides'] },
-  candidates: { view: 'agglo', sites: ['faint'], munis: true, hubs: 'all', hud: () => [fmt(D.hubs.screen.n, 0), 'ways to lay one line through these hubs'] },
-  search: { view: 'agglo', sites: ['faint'], munis: true, hubs: 'all', search: true },
-  hubs: { view: 'agglo', sites: ['faint'], munis: true, tunnel: true, hubs: 'chosen', hud: () => [`CHF ${fmt(D.economics.afford_per_km / 1e6, 1)} m`, 'per km of tunnel this line can pay'] },
+  'streams-far': { view: 'far', sites: ['stream'], streams: true, far: true, hud: () => [`${fmt((D.streams[0].eup_in + D.streams[0].eup_out) / D.streams.reduce((a, t) => a + t.eup_in + t.eup_out, 0) * 100, 0)}%`, 'of the pallets come and go by the west'] },
+  streams: { view: 'streams', sites: ['stream'], origin: true, streams: true, hud: () => ['4', 'consolidation points, one where each approach reaches the area'] },
+  candidates: { view: 'streams', sites: ['faint'], munis: true, hubs: 'all', origin: true, streams: true, hud: () => [fmt(D.hubs.screen.n, 0), 'lines tested: every start, every order of hubs'] },
+  search: { view: 'streams', sites: ['faint'], munis: true, hubs: 'all', origin: true, search: true },
+  hubs: { view: 'streams', sites: ['faint'], munis: true, tunnel: true, hubs: 'chosen', origin: true, feeders: true, hud: () => [`CHF ${fmt(D.economics.afford_per_km / 1e6, 1)} m`, 'per km of tunnel this line can pay'] },
   line: { view: 'agglo', sites: ['hub'], tunnel: true, hubs: 'chosen', feeders: true, pulse: true, hud: () => [fmt(D.line.moved, 0), 'pallets a day cross the city underground'] },
   ops: { view: 'ops', sites: ['served'], tunnel: true, hubs: 'chosen', cst: true, clock: 'delivered' },
   panel: { view: null, sites: ['faint'] },
@@ -309,7 +349,8 @@ function apply(name) {
   vis('zh-road', S.road); vis('zh-corr', S.road); vis('zh-jam', S.road); vis('zh-jam-glow', S.road);
   for (const el of D.jams || []) el.style.display = S.road ? '' : 'none'; vis('zh-cst', S.cst); vis('zh-heads', S.cst);
   vis('zh-tunnel', S.tunnel); vis('zh-tunnel-glow', S.tunnel);
-  vis('zh-streams', S.streams); vis('zh-try', S.search); vis('zh-try-glow', S.search); vis('zh-try-hubs', S.search);
+  vis('zh-streams', S.streams); vis('zh-far', S.far); for (const el of D.farMarks || []) el.style.display = S.far ? '' : 'none';
+  vis('zh-try-feeders', S.search); vis('zh-try', S.search); vis('zh-try-glow', S.search); vis('zh-try-hubs', S.search);
   vis('zh-feeders', S.feeders); vis('zh-pulse', S.pulse); pulse(!!S.pulse);
   vis('zh-origin', S.origin); vis('zh-origin-label', S.origin);
   vis('zh-hubs', !!S.hubs); vis('zh-hubs-label', !!S.hubs);
@@ -396,6 +437,11 @@ function polyline(s) {
   }
   return out;
 }
+/** A gently curved line between two points. */
+function arc(a, b, bend = 0.12, n = 24) {
+  const c = [(a[0] + b[0]) / 2 - (b[1] - a[1]) * bend, (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend];
+  return Array.from({ length: n + 1 }, (_, i) => { const t = i / n, u = 1 - t; return [u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]; });
+}
 function cumulative(path) {
   const cum = [0];
   for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + Math.hypot((path[i][0] - path[i - 1][0]) * 0.68, path[i][1] - path[i - 1][1]));
@@ -436,10 +482,13 @@ function truckRoads(corridor) {
   return { legs, gates, corr: gates.map(g => line(g.path, { n: g.n })), jam: gates.map(g => line(urban(g), { n: g.n })) };
 }
 
-/** The tunnel as drawn: from the origin along the Limmattal, then through the hubs in line order. */
-function tunnelPath(hubs) {
-  const C = D.consolidation;
-  return [[C.lon, C.lat], ...TUNNEL_VIA.filter(p => p[0] > C.lon + 0.01 && p[0] < hubs[0].lon - 0.01), ...hubs.map(h => [h.lon, h.lat])];
+/** The tunnel as drawn: through the hubs in line order, with an approach tunnel at one or both ends (stream ids). */
+function tunnelPath(hubs, anchor = D.hubs.anchor) {
+  const end = k => { const o = D.streamById.get(k).origin; return [o.lon, o.lat]; };
+  const via = (k, hub) => (k === 'west' ? TUNNEL_VIA.filter(p => p[0] > end(k)[0] + 0.01 && p[0] < hub.lon - 0.01) : []);
+  const mid = hubs.map(h => [h.lon, h.lat]);
+  return [...(anchor[0] ? [end(anchor[0]), ...via(anchor[0], hubs[0])] : []), ...mid,
+    ...(anchor[1] ? [...via(anchor[1], hubs.at(-1)).reverse(), end(anchor[1])] : [])];
 }
 
 /* ───────────────────────── the line search ───────────────────────── */
@@ -448,18 +497,19 @@ let SEARCH = null;
 function searchInit() {
   const E = D.economics, q = D.demand.paying, base = D.road.per_eup, C = D.hubs.candidates;
   const of = (h, km, excl) => ({ h, km, chain: excl * q, margin: (base - excl) * q, afford: (base - excl) * q * E.days / (km * E.annual_factor) });
-  const all = D.hubs.screen.lines.map(([h, km, est]) => of(h, km, est));
-  const n = all.length, m = 47, seq = [];
-  for (let i = 0; i < m; i++) seq.push({ ...all[(i * 7919 + 13) % n], no: Math.round(1 + i * (n - 2) / m) });
+  const all = D.hubs.screen.lines.map(([a, h, km, est]) => ({ ...of(h, km, est), a: D.hubs.anchors[a].ends }));
+  const n = D.hubs.screen.n, m = 47, seq = [];
+  for (let i = 0; i < m; i++) seq.push({ ...all[(i * 7919 + 13) % all.length], no: Math.round(1 + i * (n - 2) / m) });
   const ch = D.hubs.options.find(o => o.chosen);
-  seq.push({ ...of(ch.hubs.map(id => C.findIndex(c => c.id === id)), ch.tunnel_km, ch.chain_excl_per_eup), no: n, routed: true });
+  seq.push({ ...of(ch.hubs.map(id => C.findIndex(c => c.id === id)), ch.tunnel_km, ch.chain_excl_per_eup), a: ch.anchor, no: n, routed: true });
   SEARCH = { seq, n, i: -1, max: Math.max(...seq.map(x => x.afford), 1) };
 }
 function searchDraw(p) {
   const { seq, n, max } = SEARCH, i = Math.min(seq.length - 1, Math.floor(p * seq.length * 1.04));
   if (i === SEARCH.i) return;
   SEARCH.i = i;
-  const C = D.hubs.candidates, x = seq[i], hubs = x.h.map(k => C[k]), name = l => l.h.map(k => C[k].name).join(' – ');
+  const C = D.hubs.candidates, x = seq[i], hubs = x.h.map(k => C[k]), end = k => D.streamById.get(k).origin.name,
+    name = l => (l.a[0] ? `${end(l.a[0])} → ` : 'City only: ') + l.h.map(k => C[k].name).join(' – ') + (l.a[1] ? ` → ${end(l.a[1])}` : '');
   const best = seq.slice(0, i + 1).reduce((a, b) => (b.afford > a.afford ? b : a));
   const bars = seq.map((l, k) => { const hgt = Math.max(1.5, Math.max(0, l.afford) / max * 40); return `<rect x="${k * 6.6}" y="${44 - hgt}" width="4.6" height="${hgt}" rx="1" fill="${k > i ? 'rgba(159,176,192,.14)' : l === best ? '#35d399' : k === i ? '#ffffff' : 'rgba(159,176,192,.55)'}"/>`; }).join('');
   $('#search').innerHTML = `<div class="search__no mono">Line ${fmt(x.no, 0)} of ${fmt(n, 0)}${x.routed ? ' · routed in full' : ''}</div>
@@ -472,8 +522,12 @@ function searchDraw(p) {
     <svg viewBox="0 0 316 46" aria-hidden="true">${bars}</svg>
     <div class="search__best mono">Best so far · ${name(best)} · CHF ${fmt(best.afford / 1e6, 1)} m</div>`;
   if (!MAP) return;
-  city.map.getSource('zh-try')?.setData(fc([line(tunnelPath(hubs), {})]));
+  city.map.getSource('zh-try')?.setData(fc([line(tunnelPath(hubs, x.a), {})]));
   city.map.getSource('zh-try-hubs')?.setData(fc(hubs.map(h => point(h.lon, h.lat, {}))));
+  city.map.getSource('zh-try-feeders')?.setData(fc(D.streams.filter(t => !x.a.includes(t.id)).map(t => {
+    const o = t.origin, h = hubs.reduce((a, b) => (Math.hypot((b.lon - o.lon) * 0.68, b.lat - o.lat) < Math.hypot((a.lon - o.lon) * 0.68, a.lat - o.lat) ? b : a));
+    return line([[o.lon, o.lat], [h.lon, h.lat]], { color: t.color });
+  })));
 }
 
 /** Pallets riding the chosen line, both ways. */
@@ -514,7 +568,8 @@ async function mapInit(agglo, corridor) {
     'zh-cst': fc(D.cst.routes.map(r => line(r.path, { t0: r.t0, color: VEHICLE_COLOR(r.v) }))),
     'zh-heads': fc([]),
     'zh-tunnel': fc([line(tunnelPath(chosenHubs), {})]),
-    'zh-try': fc([]), 'zh-try-hubs': fc([]), 'zh-pulse': fc([]),
+    'zh-try': fc([]), 'zh-try-hubs': fc([]), 'zh-pulse': fc([]), 'zh-try-feeders': fc([]),
+    'zh-far': fc(D.streams.flatMap(t => FAR[t.id].map((f, i) => line(arc(f.p, [t.origin.lon, t.origin.lat]), { color: t.color, q: (t.eup_in + t.eup_out) / (i ? 2.5 : 1) })))),
     'zh-streams': fc(D.streams.map(t => { const g = corridor?.gates.find(x => x.id === (t.id === 'west' ? 'west' : `in_${t.id}`)); return line(g ? g.path : [[t.origin.lon, t.origin.lat], [8.54, 47.378]], { color: t.color, q: t.eup_in + t.eup_out }); })),
     'zh-feeders': fc(D.streams.filter(t => t.entry).map(t => { const h = D.hubById.get(t.entry); return line([[t.origin.lon, t.origin.lat], [h.lon, h.lat]], { color: t.color }); })),
     'zh-hubs': fc(D.hubs.candidates.map(h => point(h.lon, h.lat, { name: h.name.replace('Zürich ', ''), chosen: chosen.has(h.id) ? 1 : 0 }))),
@@ -533,6 +588,8 @@ async function mapInit(agglo, corridor) {
     add({ id: 'zh-tunnel-glow', type: 'line', source: 'zh-tunnel', paint: { 'line-color': accent, 'line-opacity': 0.22, 'line-width': 9, 'line-blur': 6 } });
     add({ id: 'zh-tunnel', type: 'line', source: 'zh-tunnel', paint: { 'line-color': accent, 'line-width': 2.6, 'line-dasharray': [2, 1.4] } });
     add({ id: 'zh-streams', type: 'line', source: 'zh-streams', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.85, 'line-width': ['interpolate', ['linear'], ['get', 'q'], 0, 2, 9000, 16] } });
+    add({ id: 'zh-far', type: 'line', source: 'zh-far', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.55, 'line-width': ['interpolate', ['linear'], ['get', 'q'], 0, 3, 9000, 26] } });
+    add({ id: 'zh-try-feeders', type: 'line', source: 'zh-try-feeders', paint: { 'line-color': ['get', 'color'], 'line-width': 2.2, 'line-dasharray': [1, 1.6], 'line-opacity': 0.9 } });
     add({ id: 'zh-feeders', type: 'line', source: 'zh-feeders', paint: { 'line-color': ['get', 'color'], 'line-width': 2.4, 'line-dasharray': [1, 1.6], 'line-opacity': 0.9 } });
     add({ id: 'zh-try-glow', type: 'line', source: 'zh-try', paint: { 'line-color': '#ffffff', 'line-opacity': 0.2, 'line-width': 10, 'line-blur': 6 } });
     add({ id: 'zh-try', type: 'line', source: 'zh-try', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 3 } });
@@ -561,6 +618,19 @@ async function mapInit(agglo, corridor) {
     new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([g.lon, g.lat]).addTo(m);
     return el;
   });
+  D.farMarks = D.streams.map(t => {
+    const el = document.createElement('div');
+    el.className = 'far';
+    el.style.setProperty('--c', t.color);
+    el.innerHTML = `<b>${FAR[t.id][0].name}</b><span>${fmt(t.eup_in, 0)} in · ${fmt(t.eup_out, 0)} out</span>`;
+    new maplibregl.Marker({ element: el, anchor: t.id === 'south' ? 'top' : 'bottom' }).setLngLat(FAR[t.id][0].p).addTo(m);
+    return el;
+  }).concat(FAR.west.slice(1).map(f => {
+    const el = document.createElement('div');
+    el.className = 'far'; el.style.setProperty('--c', D.streams[0].color); el.innerHTML = `<b>${f.name}</b>`;
+    new maplibregl.Marker({ element: el, anchor: 'top' }).setLngLat(f.p).addTo(m);
+    return el;
+  }));
   MAP = true;
   const attr = $('#foot-attr');
   if (attr) attr.innerHTML = $('#map-attr').innerHTML;

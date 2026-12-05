@@ -51,6 +51,8 @@ EXTRA_HUBS = [("hub_x_schlieren", "Schlieren", 47.3990, 8.4480), ("hub_x_regensd
               ("hub_x_brunau", "Brunau", 47.3480, 8.5270), ("hub_x_tiefenbrunnen", "Tiefenbrunnen", 47.3500, 8.5620),
               ("hub_x_wallisellen", "Wallisellen", 47.4130, 8.5930), ("hub_x_flughafen", "Flughafen", 47.4500, 8.5720),
               ("hub_x_bruettisellen", "Brüttisellen", 47.4250, 8.6300)]
+MIN_TUNNEL_KM = 1.0              # shorter than this is not a line
+TRANSIT_SHARE = 0.25             # through freight between two approaches, as a share of the area's own pallets (assumed)
 MAX_HUBS = 4                     # hubs on one line; every line of 1 to MAX_HUBS candidates is screened
 
 # Where freight reaches the agglomeration. West is the tunnel's own approach; the other three hand over at the edge:
@@ -158,9 +160,9 @@ SHIFTS = {"early": (4.0, 14.0), "late": (10.0, 20.0)}
 # (docs/research/zurich-context-and-demand.md §1.14). The team's own guess is CHF 20 to 30 m per mile (12 to 19 m per km).
 # The page has a lever from 10 to 60. A second or third hub needs its own tunnel link to the first.
 TUNNEL = {"capex_per_km": 33e6, "capex_per_km_refs": {"team guess": 16e6, "cable concept": 33e6, "pre-2025 concept": 47e6},
-          "opex_share": 0.015, "interest": 0.04, "life_years": 50,
+          "opex_share": 0.015, "interest": 0.04, "life_years": 40,
           "note": "CHF 33 m per km: the pre-2025 concept (CHF 3.0 to 3.6 bn for about 70 km) less the one third the 2025 cable "
-                  "concept is said to save. Operating cost 1.5% of the investment a year and a 50-year life at 4% are "
+                  "concept is said to save. Operating cost 1.5% of the investment a year and 40-year financing at 4% are "
                   "assumptions. Tunnel length is the straight line plus 15%."}
 
 
@@ -530,45 +532,71 @@ def build(quick: bool = False, workers: int | None = None) -> dict:
     annual_per_km = TUNNEL["capex_per_km"] * (model_annuity(TUNNEL["interest"], TUNNEL["life_years"]) + TUNNEL["opex_share"])
     pt = {i: (h["lat"], h["lon"]) for i, h in hubs.items()}
 
-    def line_of(cfg) -> tuple[float, list[str]]:
-        t, order = tunnel_km(origin, [pt[i] for i in cfg])
-        return t, [cfg[i] for i in order]
+    # Where the line starts. It can be anchored at the edge of any approach (that stream then rides the tunnel from its
+    # origin), at two of them (one at each end), or at none: a city-only line that every approach reaches by truck.
+    ends = {t["id"]: (origins[t["id"]].lat, origins[t["id"]].lon) for t in STREAMS}
+    end_name = {t["id"]: ORIGIN_NAME.get(origins[t["id"]].id, origins[t["id"]].name.replace("Hub ", "")) for t in STREAMS}
+    ANCHORS = [()] + [(a,) for a in ends] + list(itertools.combinations(ends, 2))
+    P_ALL = {**pt, **{f"@{k}": v for k, v in ends.items()}}
+    DD = {(a, b): km(P_ALL[a], P_ALL[b]) for a in P_ALL for b in P_ALL}
+
+    def line_of(cfg, anchor) -> tuple[float, list[str]]:
+        head = [f"@{anchor[0]}"] if anchor else []
+        tail = [f"@{anchor[1]}"] if len(anchor) == 2 else []
+        best = (float("inf"), list(cfg))
+        for order in itertools.permutations(cfg):
+            seq = head + list(order) + tail
+            total = sum(DD[seq[n], seq[n + 1]] for n in range(len(seq) - 1))
+            if total < best[0]:
+                best = (total, list(order))
+        return best[0] * TUNNEL_DETOUR, best[1]
 
     def tunnel_per_eup(t_km: float, capex_per_km: float = TUNNEL["capex_per_km"]) -> float:   # the whole tunnel on this area's own pallets
         return t_km * annual_per_km * (capex_per_km / TUNNEL["capex_per_km"]) / (paying * days)
 
-    # the three road approaches hand over at the hub nearest to them; a semi-trailer shuttles there and takes freight back
+    # approaches without a tunnel hand over at the hub nearest to them; a semi-trailer shuttles there and takes freight back
     feeder = routing.fleet_from_inputs(I, {FEEDER_VEHICLE: 1}, shift=(0.0, 24.0), max_shift_h=9.0)[0]
     feeder_sur = 1 + cong + fuel
     s_in = {t["id"]: sum(s["eup_in"] for s in sites if s["stream"] == t["id"]) for t in STREAMS}
     s_out = {t["id"]: sum(s["eup_out"] for s in sites if s["stream"] == t["id"]) for t in STREAMS}
 
-    def feeders(cfg) -> dict:
+    def feeders(cfg, anchor) -> dict:
         cost = dist = 0.0
         entry, trips = {}, {}
-        for t in STREAMS[1:]:
-            o = (t["lat"], t["lon"])
-            e = min(cfg, key=lambda i: km(o, pt[i]))
-            d = km(o, pt[e]) * 1.3
-            n = math.ceil(max(s_in[t["id"]], s_out[t["id"]]) / feeder.capacity_eup)
+        for k in ends:
+            if k in anchor:
+                continue
+            e = min(cfg, key=lambda i: DD[f"@{k}", i])
+            d = DD[f"@{k}", e] * 1.3
+            n = math.ceil(max(s_in[k], s_out[k]) / feeder.capacity_eup)
             cost += n * (2 * d * feeder.c_km + (2 * d / FEEDER_KMH + FEEDER_TURN_H) * feeder.c_h) * feeder_sur
             dist += n * 2 * d
-            entry[t["id"]], trips[t["id"]] = e, n
+            entry[k], trips[k] = e, n
         return {"cost": cost, "km": dist, "entry": entry, "trips": trips}
+
+    # through freight: pallets that cross the area between two approaches can ride a line that is anchored at both.
+    # No count by direction exists; TRANSIT_SHARE of the area's own volume is an assumption and is reported separately.
+    pair_w = {(a, b): (s_in[a] + s_out[a]) * (s_in[b] + s_out[b]) for a, b in itertools.combinations(ends, 2)}
+    transit_q = {ab: TRANSIT_SHARE * paying * w / sum(pair_w.values()) for ab, w in pair_w.items()}
+
+    def transit_margin(anchor) -> float:
+        if len(anchor) < 2:
+            return 0.0
+        d = DD[f"@{anchor[0]}", f"@{anchor[1]}"] * 1.3
+        truck = (d * feeder.c_km + d / P["road.speed_linehaul_kmh"] * feeder.c_h) * feeder_sur / feeder.capacity_eup
+        return transit_q[anchor] * max(0.0, truck - 2 * unload)
 
     stop_q = [(s.id, s.lat, s.lon, s.eup + s.pickup_eup) for s in stops]
     d_hub = {i: [km(pt[i], (la, lo)) for _, la, lo, _ in stop_q] for i in hubs}
 
-    def reach(cfg) -> tuple[float, float]:
-        """Pallet-kilometres from the nearest hub, and pallets that would change hubs underground (screening only)."""
-        fe = feeders(cfg)["entry"]
-        pk = moved = 0.0
+    def reach(cfg) -> tuple[float, dict]:
+        """Pallet-kilometres from the nearest hub, and pallets per approach and nearest hub (screening only)."""
+        pk, near = 0.0, {}
         for n, (sid, _, _, q) in enumerate(stop_q):
             i = min(cfg, key=lambda i: d_hub[i][n])
             pk += q * d_hub[i][n]
-            if st_stream[sid] != "west" and fe[st_stream[sid]] != i:
-                moved += q
-        return pk, moved
+            near[st_stream[sid], i] = near.get((st_stream[sid], i), 0.0) + q
+        return pk, near
 
     area = P["hub.m2_per_daily_eup"] * (q_in + q_out)
     a_hub = model_annuity(P["hub.build.interest_rate"], 10)
@@ -579,10 +607,10 @@ def build(quick: bool = False, workers: int | None = None) -> dict:
         return {"handling": (q_in + q_out) * (c_full + unload + c_excl) + q_back * c_excl, "rent": area * rent_m2 / days,
                 "capital": capex * a_hub / days, "capex_chf": capex, "area_m2": area}
 
-    def chain_costs(cfg, res) -> dict:
-        fe = feeders(cfg)
+    def chain_costs(cfg, res, anchor) -> dict:
+        fe = feeders(cfg, anchor)
         moved = sum(x["eup"] + x.get("pickup", 0.0) for r in res.routes for x in r["schedule"]
-                    if st_stream[x["stop"]] != "west" and fe["entry"][st_stream[x["stop"]]] != r["depot_id"])
+                    if st_stream[x["stop"]] not in anchor and fe["entry"][st_stream[x["stop"]]] != r["depot_id"])
         fx = fixed_costs(cfg)
         km_cost = sum(r["distance_km"] * next(f.c_km for f in fleet if f.vehicle_id == r["vehicle_id"]) for r in res.routes)
         return {**fx, "routing_km": km_cost, "routing_time": res.cost_chf - km_cost, "handling": fx["handling"] + moved * unload,
@@ -591,13 +619,13 @@ def build(quick: bool = False, workers: int | None = None) -> dict:
     NOT_COST = ("capex_chf", "area_m2", "feeder_km", "moved")
     places = lambda c: [routing.Place(i, hubs[i]["name"], *pt[i]) for i in c]      # noqa: E731
 
-    # pass 1: route a spread of lines to learn what a pallet-kilometre from the hub costs on the last mile
+    # pass 1: route a spread of hub sets to learn what a pallet-kilometre from the hub costs on the last mile
     ids = list(hubs)
     all_cfgs = [list(c) for n in range(1, MAX_HUBS + 1) for c in itertools.combinations(ids, n)]
     reach_of = {tuple(c): reach(c) for c in all_cfgs}
     ranked = sorted(all_cfgs, key=lambda c: reach_of[tuple(c)][0])
     anchors = [ranked[int(q * (len(ranked) - 1))] for q in (0.0, 0.02, 0.08, 0.2, 0.35, 0.5, 0.65, 0.8, 0.92, 1.0)]
-    print(f"line search: {len(all_cfgs)} lines from {len(ids)} candidates; calibrating on {len(anchors)}")
+    print(f"line search: {len(all_cfgs)} hub sets from {len(ids)} candidates x {len(ANCHORS)} ways to anchor the line; calibrating on {len(anchors)}")
     solved: dict[tuple, routing.RoutingResult] = dict(zip(map(tuple, anchors), run_jobs(
         [(places(c), stops, fleet, t_cfg, 1, orders) for c in anchors], workers)))
     xs = [reach_of[c][0] for c in solved]
@@ -608,74 +636,103 @@ def build(quick: bool = False, workers: int | None = None) -> dict:
     r2 = 1 - sum((y - icpt - slope * x) ** 2 for x, y in zip(xs, ys)) / sum((y - my) ** 2 for y in ys)
     print(f"  last mile = CHF {icpt:,.0f} + {slope:.2f} per pallet-km from the hub (R² {r2:.2f})")
 
-    def estimate(cfg) -> float:                      # chain cost a day before the tunnel, screening estimate
-        pk, moved = reach_of[tuple(cfg)]
+    def estimate(cfg, anchor) -> float:              # chain cost a day before the tunnel, screening estimate
+        pk, near = reach_of[tuple(cfg)]
+        fe = feeders(cfg, anchor)
+        moved = sum(q for (k, i), q in near.items() if k not in anchor and fe["entry"][k] != i)
         fx = fixed_costs(cfg)
-        return icpt + slope * pk + fx["handling"] + moved * unload + fx["rent"] + fx["capital"] + feeders(cfg)["cost"]
+        return icpt + slope * pk + fx["handling"] + moved * unload + fx["rent"] + fx["capital"] + fe["cost"]
 
-    screen = []
-    for c in all_cfgs:
-        t, order = line_of(c)
-        screen.append({"hubs": order, "tunnel_km": t, "est_excl": estimate(c) / paying})
-    # The metric: what the truck costs for this demand, less what our city chain costs, is the margin a line earns before
-    # the tunnel. Divided by the line's length it is the tunnel cost per km that line can carry. Highest wins.
+    # The metric: what the truck costs for this demand, less what our chain costs, is the margin a line earns before the
+    # tunnel. Divided by the line's length it is the tunnel cost per km that line can carry. Highest wins.
     k_annual = model_annuity(TUNNEL["interest"], TUNNEL["life_years"]) + TUNNEL["opex_share"]
-    afford = lambda excl_per_eup, t: (road_cost / paying - excl_per_eup) * paying * days / (t * k_annual)   # noqa: E731
+    afford = lambda margin_day, t: margin_day * days / (t * k_annual)              # noqa: E731
 
-    # pass 2: route the lines that can afford the most per km, the ones with the largest margin, the best of every
-    # size, and the line the team sketched (west edge, centre, north-east)
+    screen: dict[tuple, list] = {a: [] for a in ANCHORS}
+    for a in ANCHORS:
+        for c in all_cfgs:
+            t, order = line_of(c, a)
+            if t < MIN_TUNNEL_KM:                    # one hub and no approach tunnel is a depot, not a line
+                continue
+            est = estimate(c, a)
+            screen[a].append({"hubs": order, "tunnel_km": t, "est_excl": est / paying, "afford": afford(road_cost - est, t)})
+    n_screen = sum(len(v) for v in screen.values())
+
+    # pass 2: for every way to anchor the line, route the hub sets that can pay most per km and the one with the largest
+    # margin; plus the best of every size from the west and the lines the team sketched
     ck = lambda c: tuple(sorted(c, key=ids.index))                                 # noqa: E731
     pick: list[tuple] = []
-    for key in (lambda o: -afford(o["est_excl"], o["tunnel_km"]), lambda o: o["est_excl"]):
-        top = sorted(screen, key=key)
-        pick += [ck(o["hubs"]) for o in top[:8]]
-        for n in range(1, MAX_HUBS + 1):
-            pick.append(ck(next(o for o in top if len(o["hubs"]) == n)["hubs"]))
+    for a in ANCHORS:
+        top = sorted(screen[a], key=lambda o: -o["afford"])
+        pick += [ck(o["hubs"]) for o in top[:2]]
+        pick.append(ck(min(screen[a], key=lambda o: o["est_excl"])["hubs"]))
+    west = sorted(screen[("west",)], key=lambda o: -o["afford"])
+    pick += [ck(next(o for o in west if len(o["hubs"]) == n)["hubs"]) for n in range(1, MAX_HUBS + 1)]
     pick += [ck(c) for c in (["hub_urdorf", "hub_zurich_zentrum_nord", "hub_zurich_ost"],
-                                        ["hub_urdorf", "hub_zurich_zentrum_nord", "hub_x_wallisellen"],
-                                        ["hub_urdorf", "hub_zurich_zentrum_nord"], ["hub_zurich_zentrum_nord"])]
+                             ["hub_urdorf", "hub_zurich_zentrum_nord", "hub_x_wallisellen"],
+                             ["hub_urdorf", "hub_zurich_zentrum_nord"], ["hub_zurich_zentrum_nord"])]
     todo = [c for c in dict.fromkeys(pick) if c not in solved]
-    print(f"  routing {len(todo)} more lines")
+    print(f"  {n_screen} lines screened; routing {len(todo)} more hub sets")
     solved.update(zip(todo, run_jobs([(places(c), stops, fleet, t_cfg, 1, orders) for c in todo], workers)))
 
-    options = []
-    for c, res in solved.items():
-        c = list(c)
-        cc = chain_costs(c, res)
+    def label_of(order, a) -> str:
+        mid = " – ".join(hubs[i]["name"] for i in order)
+        return (f"{end_name[a[0]]} → " if a else "City only: ") + mid + (f" → {end_name[a[1]]}" if len(a) == 2 else "")
+
+    def option(c, res, a) -> dict | None:
+        t, order = line_of(list(c), a)
+        if t < MIN_TUNNEL_KM:
+            return None
+        cc = chain_costs(list(c), res, a)
         excl = sum(v for k, v in cc.items() if k not in NOT_COST)
-        t, order = line_of(c)
-        options.append({"hubs": order, "label": " – ".join(hubs[i]["name"] for i in order),
-                        "kind": hubs[c[0]]["location"] if len(c) == 1 else f"{len(c)} hubs",
-                        "tunnel_km": t, "tunnel_per_eup": tunnel_per_eup(t),
-                        "upside_per_eup": road_cost / paying - excl / paying - tunnel_per_eup(t),
-                        "margin_day": road_cost - excl, "afford_per_km": afford(excl / paying, t),
-                        "lastmile_per_eup": res.cost_chf / paying, "chain_excl_per_eup": excl / paying,
-                        "est_excl_per_eup": estimate(c) / paying, "feeder_per_eup": cc["feeder"] / paying, "feeder_km": cc["feeder_km"],
-                        "moved": cc["moved"], "km": res.distance_km, "routes": len(res.routes), "feasible": res.feasible,
-                        "unserved": len(res.unserved)})
-    keys = list(solved)
-    best_i = min(range(len(keys)), key=lambda n: (options[n]["unserved"], -options[n]["afford_per_km"]))
-    best_cfg = options[best_i]["hubs"]
-    print("best line:", options[best_i]["label"], "- final solve")
+        return {"hubs": order, "anchor": list(a), "label": label_of(order, a), "tunnel_km": t, "tunnel_per_eup": tunnel_per_eup(t),
+                "upside_per_eup": road_cost / paying - excl / paying - tunnel_per_eup(t),
+                "margin_day": road_cost - excl, "afford_per_km": afford(road_cost - excl, t),
+                "transit_day": transit_margin(a), "afford_with_transit": afford(road_cost - excl + transit_margin(a), t),
+                "lastmile_per_eup": res.cost_chf / paying, "chain_excl_per_eup": excl / paying,
+                "est_excl_per_eup": estimate(list(c), a) / paying, "feeder_per_eup": cc["feeder"] / paying, "feeder_km": cc["feeder_km"],
+                "moved": cc["moved"], "km": res.distance_km, "routes": len(res.routes), "feasible": res.feasible,
+                "unserved": len(res.unserved), "_key": c}
+
+    every = [o for a in ANCHORS for c, res in solved.items() if (o := option(c, res, a))]
+    rank = lambda o: (o["unserved"], -o["afford_per_km"])                           # noqa: E731
+    by_anchor = [min((o for o in every if tuple(o["anchor"]) == a), key=rank) for a in ANCHORS]
+    for o in sorted(by_anchor, key=rank):
+        print(f"  {o['label']:<62} {o['tunnel_km']:5.1f} km  margin {o['margin_day']:>9,.0f}/day  pays {o['afford_per_km'] / 1e6:6.1f} m/km"
+              f"  (+transit {o['afford_with_transit'] / 1e6:6.1f})")
+    # the line we build: the highest tunnel cost per km it can carry, among lines that earn a margin at all
+    best = min((o for o in every if o["margin_day"] > 0), key=rank, default=min(every, key=rank))
+    best_cfg, best_anchor, best_key = best["hubs"], tuple(best["anchor"]), best["_key"]
+    print("best line:", best["label"], "- final solve")
     res = _solve((places(best_cfg), stops, fleet, t_final, 2, orders))
-    if (len(res.unserved), res.cost_chf) > (len(solved[keys[best_i]].unserved), solved[keys[best_i]].cost_chf):
-        res = solved[keys[best_i]]
-    cc = chain_costs(best_cfg, res)
+    if (len(res.unserved), res.cost_chf) > (len(solved[best_key].unserved), solved[best_key].cost_chf):
+        res = solved[best_key]
+    cc = chain_costs(best_cfg, res, best_anchor)
     chain_parts = {k: cc[k] for k in ("routing_km", "routing_time", "handling", "feeder", "rent", "capital")}
     chain_excl = sum(chain_parts.values())
-    t_km = options[best_i]["tunnel_km"]
-    options[best_i].update(lastmile_per_eup=res.cost_chf / paying, chain_excl_per_eup=chain_excl / paying, km=res.distance_km,
-                           routes=len(res.routes), unserved=len(res.unserved), chosen=True, moved=cc["moved"],
-                           margin_day=road_cost - chain_excl, afford_per_km=afford(chain_excl / paying, t_km),
-                           upside_per_eup=road_cost / paying - chain_excl / paying - tunnel_per_eup(t_km))
+    t_km = best["tunnel_km"]
+    best.update(lastmile_per_eup=res.cost_chf / paying, chain_excl_per_eup=chain_excl / paying, km=res.distance_km,
+                routes=len(res.routes), unserved=len(res.unserved), chosen=True, moved=cc["moved"],
+                margin_day=road_cost - chain_excl, afford_per_km=afford(road_cost - chain_excl, t_km),
+                afford_with_transit=afford(road_cost - chain_excl + transit_margin(best_anchor), t_km),
+                upside_per_eup=road_cost / paying - chain_excl / paying - tunnel_per_eup(t_km))
+    for o in by_anchor:
+        o["best_of_anchor"] = True
+    same = sorted((o for o in every if tuple(o["anchor"]) == best_anchor), key=rank)[:8]
+    options = list({id(o): o for o in [best, *by_anchor, *same]}.values())
+    for o in options:
+        o.pop("_key", None)
     cst_caps = {f.vehicle_id: f.capacity_eup for f in fleet}
     cst_stats = route_stats(res.routes, {i: pt[i] for i in best_cfg}, coords, cst_caps)
 
-    # ---- the chosen line: which hub serves which site, and what rides between the hubs
-    fe = feeders(best_cfg)
+    # ---- the chosen line: which hub serves which site, and what rides between the nodes
+    fe = feeders(best_cfg, best_anchor)
+    node = lambda k: {"id": origins[k].id, "name": end_name[k], "lat": ends[k][0], "lon": ends[k][1], "end": k}   # noqa: E731
+    nodes = ([node(best_anchor[0])] if best_anchor else []) + [hubs[i] for i in best_cfg] + ([node(best_anchor[1])] if len(best_anchor) == 2 else [])
+    pos = {n["id"]: i for i, n in enumerate(nodes)}
+    enter = {k: pos[origins[k].id] if k in best_anchor else pos[fe["entry"][k]] for k in ends}
+    flow = [{"out": 0.0, "back": 0.0} for _ in nodes[1:]]                 # section n runs from node n to node n + 1
     hub_of: dict[str, str] = {}
-    pos = {i: n + 1 for n, i in enumerate(best_cfg)}                      # node 0 is the tunnel's origin
-    flow = [{"out": 0.0, "back": 0.0} for _ in best_cfg]                  # section n runs from node n to node n + 1
     hub_load = {i: {"eup": 0.0, "sites": 0} for i in best_cfg}
     for r in res.routes:
         for x in r["schedule"]:
@@ -684,23 +741,21 @@ def build(quick: bool = False, workers: int | None = None) -> dict:
                 hub_load[r["depot_id"]]["sites"] += 1
             hub_of[sid] = r["depot_id"]
             hub_load[r["depot_id"]]["eup"] += x["eup"] + x.get("pickup", 0.0)
-            a, b = (0 if k == "west" else pos[fe["entry"][k]]), pos[r["depot_id"]]
+            a, b = enter[k], pos[r["depot_id"]]
             for n in range(min(a, b), max(a, b)):
                 flow[n]["out" if a < b else "back"] += x["eup"]
                 flow[n]["back" if a < b else "out"] += x.get("pickup", 0.0)
-    nodes = [{"id": consol.id, "name": ORIGIN_NAME.get(consol.id, consol.name), "lat": consol.lat, "lon": consol.lon}] + [hubs[i] for i in best_cfg]
     sections = [{"from": nodes[n]["id"], "to": nodes[n + 1]["id"], "km": km((nodes[n]["lat"], nodes[n]["lon"]), (nodes[n + 1]["lat"], nodes[n + 1]["lon"])) * TUNNEL_DETOUR,
                  "out": f["out"], "back": f["back"]} for n, f in enumerate(flow)]
-    one_hub = max((o for o in options if len(o["hubs"]) == 1), key=lambda o: o["afford_per_km"])
     stream_rows = []
     for t in STREAMS:
         k = t["id"]
         o = origins[k]
         stream_rows.append({**{key: t[key] for key in ("id", "label", "via", "sources", "color")},
-                            "origin": {"id": o.id, "name": ORIGIN_NAME.get(o.id, o.name.replace("Hub ", "")), "lat": o.lat, "lon": o.lon},
+                            "origin": {"id": o.id, "name": end_name[k], "lat": o.lat, "lon": o.lon},
                             "eup_in": s_in[k], "eup_out": s_out[k], "sites": sum(1 for s in sites if s["stream"] == k and s["eup_in"] > 0),
                             "road_per_eup": stream_road[k][0] / stream_road[k][1] if stream_road[k][1] else 0.0, "road_km": stream_road[k][2],
-                            "entry": None if k == "west" else fe["entry"][k], "feeder_trips": 0 if k == "west" else fe["trips"][k]})
+                            "entry": fe["entry"].get(k), "feeder_trips": fe["trips"].get(k, 0)})
 
     # ---- per segment: today's price, the chain's cost, what is left for the main haul
     alloc: dict[str, float] = {s["id"]: 0.0 for s in SEGMENTS}
@@ -764,7 +819,7 @@ def build(quick: bool = False, workers: int | None = None) -> dict:
                  "quick": quick, "solver": "PyVRP, straight-line distance × 1.3",
                  "notes": ["Locations are real (OpenStreetMap, Kanton Zürich). Pallets per site are assumptions; each segment states its rule.",
                            f"Freight arrives on four approaches. West is the tunnel from {ORIGIN_NAME.get(CONSOLIDATION, CONSOLIDATION)}; north, north-east and south hand over at the agglomeration's edge. Both chains serve the same stops in the same windows.",
-                           "The tunnel is one line without branches. Every line of one to four of the 15 candidate hubs is screened with a cost estimate fitted to routed plans; the best are routed with PyVRP.",
+                           "The tunnel is one line without branches. It can start at the edge of any approach, at two of them, or run inside the city only. Every such line through one to four of the 15 candidate hubs is screened with a cost estimate fitted to routed plans; the best are routed with PyVRP.",
                            "Heavy vehicles may not drive 22:00 to 05:00; fresh food loads are treated as exempt."]},
         "capacity": {"per_hour_dir": P["funicular.eup_per_h_dir"], "per_day_dir": P["funicular.eup_per_h_dir"] * 24,
                      "system_day": P["funicular.eup_per_day_system"], "transit_min": f_min, "distance_km": t_km,
@@ -781,12 +836,16 @@ def build(quick: bool = False, workers: int | None = None) -> dict:
                  "stats": road_stats, "groups": sorted(road_groups, key=lambda g: -g["eup"]), "price_out_per_eup": price_out,
                  "unserved": sum(g["unserved"] for g in road_groups), "routes": slim(road_routes, seg_of)},
         "hubs": {"candidates": list(hubs.values()), "options": sorted(options, key=lambda o: -o["afford_per_km"]),
-                 "chosen": best_cfg, "best_single": one_hub["hubs"],
-                 "screen": {"n": len(screen), "fit": {"intercept": icpt, "per_pallet_km": slope, "r2": r2, "anchors": len(anchors)},
+                 "chosen": best_cfg, "anchor": list(best_anchor),
+                 "anchors": [{"ends": list(a), "label": " and ".join(end_name[k] for k in a) if a else "No approach tunnel"} for a in ANCHORS],
+                 "screen": {"n": n_screen, "hub_sets": len(all_cfgs), "fit": {"intercept": icpt, "per_pallet_km": slope, "r2": r2, "anchors": len(anchors)},
                             "routed": len(solved), "max_hubs": MAX_HUBS,
-                            "lines": [[[idx[i] for i in o["hubs"]], round(o["tunnel_km"], 1), round(o["est_excl"], 2)] for o in screen]}},
+                            "lines": [[n, [idx[i] for i in o["hubs"]], round(o["tunnel_km"], 1), round(o["est_excl"], 2)]
+                                      for n, a in enumerate(ANCHORS)
+                                      for o in sorted(screen[a], key=lambda o: -o["afford"])[:12] + screen[a][7::max(1, len(screen[a]) // 24)]]},
+                 "transit": {"share": TRANSIT_SHARE, "pallets": {f"{a}-{b}": q for (a, b), q in transit_q.items()}}},
         "streams": stream_rows,
-        "line": {"nodes": nodes, "sections": sections, "moved": cc["moved"], "feeder_km": cc["feeder_km"], "feeder_km_single": one_hub["feeder_km"],
+        "line": {"nodes": nodes, "sections": sections, "moved": cc["moved"], "feeder_km": cc["feeder_km"],
                  "hubs": [{"id": i, "name": hubs[i]["name"], **hub_load[i]} for i in best_cfg],
                  "peak_section_day": max(max(x["out"], x["back"]) for x in sections)},
         "cst": {"per_eup_excl": chain_excl / paying, "parts": chain_parts, "km": cst_stats["km"], "stats": cst_stats, "co2_kg": cst_co2,
@@ -794,7 +853,7 @@ def build(quick: bool = False, workers: int | None = None) -> dict:
                 "unserved": len(res.unserved), "fleet": fleet_rows, "capex_chf": cc["capex_chf"], "area_m2": cc["area_m2"],
                 "tunnel_in_by_hour": tunnel_in, "tunnel_out_by_hour": tunnel_out, "routes": slim(res.routes, seg_of)},
         "economics": {"x_default": X, "x_max": x_max, "tunnel_km": t_km, "tunnel_per_eup": tunnel_per_eup(t_km),
-                      "margin_day": road_cost - chain_excl, "afford_per_km": afford(chain_excl / paying, t_km), "annual_factor": k_annual,
+                      "margin_day": road_cost - chain_excl, "afford_per_km": afford(road_cost - chain_excl, t_km), "annual_factor": k_annual,
                       "upside_per_eup": x_max - tunnel_per_eup(t_km), "upside_day": (x_max - tunnel_per_eup(t_km)) * paying, "discount": discount, "revenue_day": revenue, "days": days,
                       "handling_per_eup": c_full + unload + c_excl, "handling_steps": [c_full, unload, c_excl],
                       "driver_share": P.get("labour.driver_share_of_fix", 0.6)},

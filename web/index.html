@@ -143,33 +143,40 @@
       </div>
       <div class="src">Capacity and speed: CST case data. Slower than a night truck, so the value has to come from volume, not speed.</div>
     </div></div>
-    <div class="step" data-step="streams"><div class="card">
-      <div class="mono">Where the freight comes from</div>
-      <h3>Four approaches, not one.</h3>
-      <p>The tunnel brings the west. Trucks from the other three sides unload at the first hub on the line instead of driving to every customer.</p>
-      <div id="streams" class="seglist"></div>
+    <div class="step" data-step="streams-far"><div class="card">
+      <div class="mono">Where the freight comes from and goes to</div>
+      <h3>Four directions, one of them dominant.</h3>
+      <p>Pallets a day into and out of the area, by the side they arrive on.</p>
+      <div id="streams-far" class="seglist"></div>
       <div class="src">Shares estimated from heavy-vehicle counts on the approaches (ASTRA 2024), shifted west for palletised goods. Food retail follows each chain's distribution centre.</div>
+    </div></div>
+    <div class="step" data-step="streams"><div class="card">
+      <div class="mono">From demand to consolidation points</div>
+      <h3>One consolidation point per approach.</h3>
+      <p>Where each stream reaches the area, its freight is bundled. From there it either rides the tunnel or goes by truck to the first hub on the line.</p>
+      <div id="streams" class="seglist"></div>
     </div></div>
     <div class="step" data-step="candidates"><div class="card">
       <div class="mono">Where the line can surface</div>
       <h3><span data-v="hubs.candidates.length" data-f="int"></span> possible hubs. One line, no branches.</h3>
-      <p>A hub is a shaft down to the line. Goods enter at any hub and leave at the one nearest the customer, so every hub also feeds the others.</p>
+      <p>A hub is a shaft down to the line. The line can start at any of the four approaches, at two of them, or stay inside the city and be fed by trucks only.</p>
       <div class="facts">
-        <div><b data-v="hubs.screen.n" data-f="int"></b><span class="mono">lines of 1 to 4 hubs</span></div>
-        <div><b data-v="hubs.screen.routed" data-f="int"></b><span class="mono">routed in full with PyVRP</span></div>
+        <div><b data-v="hubs.screen.n" data-f="int"></b><span class="mono">lines: 11 starts × 1 to 4 hubs</span></div>
+        <div><b data-v="hubs.screen.routed" data-f="int"></b><span class="mono">hub sets routed in full with PyVRP</span></div>
       </div>
     </div></div>
     <div class="step step--tall" data-step="search" data-scrub="0,1"><div class="card">
       <div class="mono">The search · keep scrolling</div>
       <h3>Every line, measured against the truck.</h3>
       <div id="search" class="search"></div>
-      <div class="src">Truck cost for the same demand, less our city chain, is the margin. Divided by tunnel length it is what the line can pay per km. Highest wins.</div>
+      <div class="src">Truck cost for the whole demand, from all four approaches, less our chain, is the margin. Divided by tunnel length it is what the line can pay per km. Highest wins.</div>
     </div></div>
     <div class="step" data-step="hubs"><div class="card">
       <div class="mono">The line we build</div>
       <h3 id="hub-title"></h3>
       <p id="hub-line"></p>
       <div id="hub-bars" style="margin-top:6px"></div>
+      <div class="src" id="hub-basis"></div>
     </div></div>
     <div class="step" data-step="line"><div class="card">
       <div class="mono">The line as a conveyor</div>
@@ -197,86 +204,109 @@
   </section>
 
   <!-- 08 -->
-  <section class="panel" id="c8" data-chapter="Money" data-step="panel">
+  <section class="panel slide" id="c8" data-chapter="On the route" data-step="panel">
     <div class="panel__in">
-      <div class="mono chapter__no">08 · Money</div>
-      <h2>Our upside against the truck.</h2>
-      <p class="lede">Same pallets, same windows, same starting point. Truck cost minus our whole chain, tunnel included.</p>
-      <div class="grid2">
-        <div>
-          <div class="mono">Upside per pallet, tunnel included</div>
-          <div class="big" id="up-n"></div>
-          <div class="rowstats">
-            <div><b data-v="road.per_eup" data-f="chf"></b><span class="mono">truck, per pallet</span></div>
-            <div><b id="up-chain"></b><span class="mono">our chain, per pallet</span></div>
-            <div><b id="up-pct"></b><span class="mono">against the truck</span></div>
-          </div>
-          <div class="rowstats">
-            <div><b data-v="road.cost_day" data-f="chf0"></b><span class="mono">truck, total a day</span></div>
-            <div><b id="up-chain-day"></b><span class="mono">our chain, total a day</span></div>
-            <div><b id="up-day"></b><span class="mono">upside a day</span></div>
-          </div>
-          <div class="fig" style="margin-top:28px">
-            <h4>What a kilometre of tunnel costs</h4>
-            <p class="sub">Every hub needs a tunnel to it. The whole tunnel is charged to Zurich's own <span data-v="demand.paying" data-f="int"></span> pallets a day.</p>
-            <div class="lever"><label for="ckm-a">Tunnel cost per km<output id="ckm-a-o"></output></label>
-              <input type="range" id="ckm-a" min="10" max="60" step="1"></div>
-            <div class="presets" id="ckm-refs" style="margin-top:10px"></div>
-            <div class="verdict" id="up-line"></div>
-          </div>
-        </div>
-        <div>
-          <div class="fig"><h4>One pallet, two chains</h4><p class="sub">Swiss francs per pallet, all stops, both directions.</p><svg id="stack" viewBox="0 0 640 190"></svg><div class="key" id="stack-key"></div></div>
-          <div class="fig"><h4>Which hubs to open</h4><p class="sub">Each combination solved as a full routing problem. More hubs shorten the last mile but need more tunnel.</p><div id="hub-table"></div></div>
-          <div class="fig"><h4>Upside by customer group</h4><p class="sub">Per pallet, tunnel included.</p><svg id="segbars" viewBox="0 0 640 220"></svg></div>
-        </div>
+      <div class="mono chapter__no">08 · On the route</div>
+      <h2>Same freight. A quarter cheaper.</h2>
+      <div class="vs">
+        <div class="vs__row"><span>Truck only</span><i class="vs__bar vs__bar--road" style="width:100%"></i><b id="r-truck"></b></div>
+        <div class="vs__row"><span>Our system</span><i class="vs__bar vs__bar--ours" id="r-bar"></i><b id="r-ours" class="good"></b></div>
       </div>
+      <div class="trio">
+        <div><b id="r-year" class="good"></b><span class="mono">a year ahead of the truck, before the tunnel</span></div>
+        <div><b id="r-km"></b><span class="mono">fewer kilometres on the road</span></div>
+        <div><b id="r-co2"></b><span class="mono">less CO₂</span></div>
+      </div>
+      <div class="src">Per pallet, all four approaches, hub handling and trucks to the hubs included. Tunnel not yet counted.</div>
     </div>
   </section>
 
   <!-- 09 -->
-  <section class="panel panel--alt" id="c9" data-chapter="The tunnel">
+  <section class="panel panel--alt slide" id="c9" data-chapter="The tunnel">
     <div class="panel__in">
       <div class="mono chapter__no">09 · The tunnel</div>
-      <h2>It pays at volume. This much.</h2>
-      <p class="lede">A tunnel is almost all fixed cost. So its price per pallet depends on one thing: how many pallets use it.</p>
-      <div class="grid2 grid2--flip">
+      <h2>What the line can pay.</h2>
+      <div class="duo">
         <div>
-          <div class="fig"><h4>Tunnel cost per pallet against daily volume</h4><p class="sub">Where the curve drops under the green line, the chain beats the truck.</p><svg id="volume" viewBox="0 0 720 340"></svg></div>
-          <div class="fig"><h4>Truck against tunnel chain, year by year</h4><p class="sub">Cost per pallet. Scenarios, not forecasts.</p><svg id="years" viewBox="0 0 720 300"></svg><div class="key" id="years-key"></div></div>
+          <div class="big big--good" id="t-afford"></div>
+          <p class="lede" id="t-basis"></p>
         </div>
         <div>
-          <div class="mono">Volume needed to break even</div>
-          <div class="big" id="need-n"></div>
-          <div class="verdict" id="need-line"></div>
-          <div class="fig" style="margin-top:28px">
-            <h4>Change an assumption</h4>
-            <div class="presets" id="presets">
-              <button type="button" data-preset="base" class="on">Road as today</button>
-              <button type="button" data-preset="pricing">Road +15% in 2030</button>
-              <button type="button" data-preset="strict">Strict emission rules</button>
-            </div>
-            <div class="levers" style="margin-top:16px">
-              <div class="lever"><label for="l-vol">Pallets a day through the tunnel<output id="l-vol-o"></output></label><input type="range" id="l-vol" min="2000" max="60000" step="500"></div>
-              <div class="lever"><label for="ckm-b">Tunnel cost per km<output id="ckm-b-o"></output></label><input type="range" id="ckm-b" min="10" max="60" step="1"></div>
-              <div class="lever"><label for="l-grow">Truck cost growth a year<output id="l-grow-o"></output></label><input type="range" id="l-grow" min="0" max="5" step="0.25" value="2"></div>
-              <div class="lever"><label for="l-shock">One-off rise in truck cost<output id="l-shock-o"></output></label><input type="range" id="l-shock" min="0" max="40" step="1" value="0"></div>
-            </div>
-          </div>
+          <div class="lever lever--xl"><label for="ckm-a">If a kilometre costs<output id="ckm-a-o"></output></label><input type="range" id="ckm-a" min="8" max="60" step="1"></div>
+          <div class="presets" id="ckm-refs" style="margin-top:12px"></div>
+          <div class="big" id="t-after" style="margin-top:36px"></div>
         </div>
       </div>
     </div>
   </section>
 
   <!-- 10 -->
-  <section class="panel" id="c10" data-chapter="Answer">
+  <section class="panel slide" id="c10" data-chapter="Year by year">
     <div class="panel__in">
-      <div class="mono chapter__no">10 · Answer</div>
-      <h2>Three things to take away.</h2>
+      <div class="mono chapter__no">10 · Year by year</div>
+      <div class="duo duo--chart">
+        <div>
+          <div class="mono" id="pay-k">Cheaper than the truck from</div>
+          <div class="big" id="pay-n"></div>
+          <p class="lede" id="pay-line"></p>
+          <div class="presets" data-presets>
+            <button type="button" data-preset="flat">Road cost flat</button>
+            <button type="button" data-preset="base" class="on">Road +2% a year</button>
+            <button type="button" data-preset="plus5">Road +5% a year</button>
+            <button type="button" data-preset="co2">+ CO₂ at CHF 200 a tonne</button>
+          </div>
+          <label class="toggle"><input type="checkbox" id="c-build" checked> Count the construction cost</label>
+          <details class="more">
+            <summary>Change an assumption</summary>
+            <div class="levers">
+              <div class="lever"><label for="l-grow">Truck cost growth a year<output id="l-grow-o"></output></label><input type="range" id="l-grow" min="0" max="8" step="0.25" value="2"></div>
+              <div class="lever"><label for="l-co2">Price on CO₂<output id="l-co2-o"></output></label><input type="range" id="l-co2" min="0" max="600" step="10" value="0"></div>
+              <div class="lever"><label for="ckm-b">Tunnel cost per km<output id="ckm-b-o"></output></label><input type="range" id="ckm-b" min="8" max="60" step="1"></div>
+              <div class="lever"><label for="l-term">Financing term<output id="l-term-o"></output></label><input type="range" id="l-term" min="20" max="60" step="5"></div>
+              <div class="lever"><label for="l-rate">Interest<output id="l-rate-o"></output></label><input type="range" id="l-rate" min="1" max="7" step="0.25"></div>
+              <div class="lever"><label for="l-vol">Pallets a day through the system<output id="l-vol-o"></output></label><input type="range" id="l-vol" min="2000" max="60000" step="500"></div>
+            </div>
+          </details>
+        </div>
+        <div class="fig fig--bare"><svg id="traj" viewBox="0 0 720 320"></svg><div class="key" id="traj-key"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 11 -->
+  <section class="panel panel--alt slide" id="c11" data-chapter="The profit">
+    <div class="panel__in">
+      <div class="mono chapter__no">11 · The profit</div>
+      <div class="duo duo--chart">
+        <div>
+          <div class="mono" id="p-cum-k"></div>
+          <div class="big" id="p-cum"></div>
+          <p class="lede" id="p-line"></p>
+          <div class="presets" data-presets>
+            <button type="button" data-preset="flat">Road cost flat</button>
+            <button type="button" data-preset="base" class="on">Road +2% a year</button>
+            <button type="button" data-preset="plus5">Road +5% a year</button>
+            <button type="button" data-preset="co2">+ CO₂ at CHF 200 a tonne</button>
+          </div>
+          <div class="trio trio--2">
+            <div><b id="p-now"></b><span class="mono">against the truck in year one</span></div>
+            <div><b id="p-req"></b><span class="mono" id="p-req-k"></span></div>
+          </div>
+        </div>
+        <div class="fig fig--bare"><svg id="cum" viewBox="0 0 720 280"></svg><div class="key"><span>Every year's gap to the truck, added up. Above zero the system has paid for itself.</span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 12 -->
+  <section class="panel slide" id="c12" data-chapter="Answer">
+    <div class="panel__in">
+      <div class="mono chapter__no">12 · Answer</div>
+      <h2>Three numbers.</h2>
       <div class="answers">
-        <div class="answer"><div class="mono">01 · Last mile</div><h4>The city end already beats the truck.</h4><p id="a1"></p></div>
-        <div class="answer"><div class="mono">02 · Main haul</div><h4 id="a2-h"></h4><p id="a2"></p></div>
-        <div class="answer"><div class="mono">03 · Volume</div><h4 id="a3-h"></h4><p id="a3"></p></div>
+        <div class="answer"><div class="mono">On the route</div><h4 id="a1-h"></h4><p id="a1"></p></div>
+        <div class="answer"><div class="mono">The tunnel</div><h4 id="a2-h"></h4><p id="a2"></p></div>
+        <div class="answer"><div class="mono">Over time</div><h4 id="a3-h"></h4><p id="a3"></p></div>
       </div>
       <a class="cta" href="lab.html">Open the model lab: every assumption, live</a>
       <div class="foot" id="foot"></div>

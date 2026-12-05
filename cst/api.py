@@ -601,5 +601,14 @@ def rebuild():
     return {"ok": True}
 
 
+class FreshStatic(StaticFiles):
+    """Static files that the browser must revalidate, so an edited page or module is never served stale from its cache."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 if WEB.exists():
-    app.mount("/", StaticFiles(directory=WEB, html=True), name="web")
+    app.mount("/", FreshStatic(directory=WEB, html=True), name="web")

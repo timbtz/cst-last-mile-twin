@@ -164,3 +164,54 @@ export function drawYears(el, keyEl, { years, truck, chain, cross, shockYear }) 
   }
   keyEl.innerHTML = `<span><i style="background:${css('--road')}"></i>Direct truck</span><span><i style="background:${css('--accent')}"></i>Tunnel chain, tunnel included</span>`;
 }
+
+const niceStep = span => { const raw = span / 5, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p; return (f > 5 ? 10 : f > 2 ? 5 : f > 1 ? 2 : 1) * p; };
+
+/** Cost a year of both systems (CHF m). The gap is the profit; markers for break-even and the end of the financing. */
+export function drawTrajectory(el, keyEl, { years, truck, ours, cross, debtEnd, build }) {
+  clear(el);
+  const W = 720, H = 320, m = { l: 50, r: 18, t: 24, b: 34 };
+  const step = niceStep(Math.max(...truck, ...ours)), top = Math.ceil(Math.max(...truck, ...ours) / step) * step;
+  const yt = []; for (let v = 0; v <= top + 1e-9; v += step) yt.push(v);
+  const every = Math.ceil(years.length / 10);
+  const { X, Y } = axes(el, { W, H, m, xs: [years[0], years.at(-1)], ys: [0, top], xt: years.filter((y, i) => i % every === 0), yt, xf: String, yf: v => fmt(v, 0), yl: 'CHF m a year' });
+  const P = a => years.map((y, i) => [y, a[i]]);
+  // the gap: green where we are cheaper, orange where the truck is
+  for (let i = 0; i < years.length - 1; i++) {
+    const good = truck[i] + truck[i + 1] >= ours[i] + ours[i + 1];
+    svg('path', { d: `${path([[years[i], truck[i]], [years[i + 1], truck[i + 1]]], X, Y)} L${X(years[i + 1]).toFixed(1)} ${Y(ours[i + 1]).toFixed(1)} L${X(years[i]).toFixed(1)} ${Y(ours[i]).toFixed(1)} Z`,
+      fill: good ? css('--accent') : css('--road'), opacity: 0.16 }, el);
+  }
+  if (build && debtEnd <= years.at(-1)) {
+    svg('line', { x1: X(debtEnd), x2: X(debtEnd), y1: m.t, y2: H - m.b, stroke: css('--line-strong'), 'stroke-dasharray': '2 3' }, el);
+    svg('text', { x: X(debtEnd) - 6, y: m.t + 10, 'text-anchor': 'end', class: 'm', text: 'tunnel paid off' }, el);
+  }
+  svg('path', { d: path(P(truck), X, Y), fill: 'none', stroke: css('--road'), 'stroke-width': 2.5 }, el);
+  svg('path', { d: path(P(ours), X, Y), fill: 'none', stroke: css('--accent'), 'stroke-width': 2.5 }, el);
+  if (cross != null) {
+    const i = years.indexOf(cross), right = X(cross) > W - 170;
+    svg('circle', { cx: X(cross), cy: Y(ours[i]), r: 6, fill: css('--accent'), stroke: '#05080c', 'stroke-width': 2 }, el);
+    svg('text', { x: X(cross) + (right ? -10 : 10), y: Y(ours[i]) + 20, 'text-anchor': right ? 'end' : 'start', class: 'b', text: cross === years[0] ? 'Cheaper from day one' : `Cheaper from ${cross}` }, el);
+  }
+  keyEl.innerHTML = `<span><i style="background:${css('--road')}"></i>Truck only</span><span><i style="background:${css('--accent')}"></i>Our system${build ? ', tunnel financing included' : ', without construction cost'}</span>`;
+}
+
+/** Profit against the truck added up over the years (CHF m), with the year it turns positive for good. */
+export function drawCumulative(el, { years, cum, payback }) {
+  clear(el);
+  const W = 720, H = 280, m = { l: 58, r: 18, t: 24, b: 34 };
+  const lo = Math.min(0, ...cum), hi = Math.max(0, ...cum), step = niceStep(hi - lo || 1);
+  const y0 = Math.floor(lo / step) * step, y1 = Math.ceil(hi / step) * step || step;
+  const yt = []; for (let v = y0; v <= y1 + 1e-9; v += step) yt.push(v);
+  const every = Math.ceil(years.length / 10);
+  const { X, Y } = axes(el, { W, H, m, xs: [years[0], years.at(-1)], ys: [y0, y1], xt: years.filter((y, i) => i % every === 0), yt, xf: String, yf: v => fmt(v, 0), yl: 'CHF m, added up' });
+  svg('line', { x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0), stroke: css('--line-strong'), 'stroke-width': 1.5 }, el);
+  const pts = years.map((y, i) => [y, cum[i]]), end = cum.at(-1) >= 0;
+  svg('path', { d: `${path(pts, X, Y)} L${X(years.at(-1)).toFixed(1)} ${Y(0).toFixed(1)} L${X(years[0]).toFixed(1)} ${Y(0).toFixed(1)} Z`, fill: end ? css('--accent') : css('--road'), opacity: 0.14 }, el);
+  svg('path', { d: path(pts, X, Y), fill: 'none', stroke: end ? css('--accent') : css('--road'), 'stroke-width': 2.5 }, el);
+  if (payback != null && payback !== years[0]) {
+    const right = X(payback) > W - 190;
+    svg('circle', { cx: X(payback), cy: Y(0), r: 6, fill: css('--accent'), stroke: '#05080c', 'stroke-width': 2 }, el);
+    svg('text', { x: X(payback) + (right ? -10 : 10), y: Y(0) - 12, 'text-anchor': right ? 'end' : 'start', class: 'b', text: `Losses recovered in ${payback}` }, el);
+  }
+}
