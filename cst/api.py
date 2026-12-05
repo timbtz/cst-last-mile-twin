@@ -526,6 +526,9 @@ def graph_view(shippers: str | None = None, k: int = 4):
 
 
 class DesignRequest(BaseModel):
+    road_uplift: float = Field(0, ge=0, le=1)
+    carbon_chf_t: float = Field(0, ge=0, le=1000)
+    reprice: bool = False
     shippers: list[str] | None = None
     vehicles: dict[str, int] | None = None
     candidate_ids: list[str] | None = None
@@ -559,7 +562,7 @@ def network_design(req: DesignRequest):
         request_data.pop("exact_depots")
     if req.objective == "profit":
         request_data.pop("objective")                      # keeps the pre-computed default's cache key
-    key = hashlib.sha256(json.dumps(["payer-and-stop-contribution-v2", request_data, sorted(I.params.items()), _data_version], sort_keys=True,
+    key = hashlib.sha256(json.dumps(["matched-deliveries-carbon-v2", request_data, sorted(I.params.items()), _data_version], sort_keys=True,
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"design_{key}.json"
     if cache.exists():
@@ -580,6 +583,7 @@ def network_design(req: DesignRequest):
 
 def _design_call(I, con, req: "DesignRequest") -> dict:
     return design.design(I, con, shippers=req.shippers, vehicles=req.vehicles, candidate_ids=req.candidate_ids,
+                        road_uplift=req.road_uplift, carbon_chf_t=req.carbon_chf_t, reprice=req.reprice,
                         max_depots=req.max_depots, exact_depots=req.exact_depots, budget_chf=req.budget_chf, horizon_years=req.horizon_years,
                         price_discount=req.price_discount, runtime_s=req.runtime_s, segment_overrides=req.segment_overrides,
                         carriers=req.carriers, customer_types=req.customer_types,

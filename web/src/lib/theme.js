@@ -21,8 +21,8 @@ function invalidate() { cache = null; for (const fn of listeners) fn(tokens()); 
 const STORE_KEY = 'cst-theme';
 
 export function initTheme(button) {
-  let mode = 'auto';
-  try { mode = localStorage.getItem(STORE_KEY) || 'auto'; } catch { /* storage blocked */ }
+  let mode = 'dark';
+  try { mode = localStorage.getItem(STORE_KEY) || 'dark'; } catch { /* storage blocked */ }
   const apply = () => {
     if (mode === 'auto') document.documentElement.removeAttribute('data-theme');
     else document.documentElement.setAttribute('data-theme', mode);

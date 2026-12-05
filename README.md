@@ -10,7 +10,22 @@ The app has three parts:
 - **A live cost model.** It compares the direct truck with the CST hub chain, and its equations are kept in a registry the UI renders.
 - **Last-mile routing with PyVRP.** It uses a mixed fleet, delivery deadlines, reloads and pickups.
 
-The frontend is a walkthrough in the style of our VRPTW overview site, starting from a Switzerland network view.
+The site has two pages:
+- **`/` the pitch.** A scroll walkthrough over one map of the Zurich agglomeration: the question, the truck status quo,
+  the four customer groups with their delivery windows, the day hour by hour, return flows, hubs, a solved day of tours,
+  then the money and the volume the tunnel needs. Everything on it comes from `web/data/pitch.json`.
+- **`/lab.html` the model lab.** The earlier walkthrough with every assumption, equation and live lever.
+
+### The pitch model
+
+```bash
+uv run python scripts/geo/build_agglo.py   # city + 26 contiguous municipalities, large sites from OpenStreetMap
+uv run python -m cst.pitch                 # demand, truck baseline, CST plan, economics -> web/data/pitch.json (about 10 min)
+uv run python -m cst.pitch --quick         # short solver runs, to check the pipeline
+```
+
+Demand follows the canton table (pallets a day per customer group), scaled to the agglomeration by the `CANTON`
+shares at the top of `cst/pitch.py`. Change a share or a window there and rebuild.
 
 ## Run
 

@@ -39,6 +39,10 @@ def main() -> None:
 
 def warm_designs() -> None:
     """Default network design (the configurator's first view) and a cheaper-main-haul variant."""
+    for options in ({"max_depots": 1}, {"max_depots": 2},
+                    {"max_depots": 2, "exact_depots": 2}, {"max_depots": 3, "exact_depots": 3},
+                    {"max_depots": 2, "road_uplift": 0.2, "carbon_chf_t": 100}):
+        api.network_design(api.DesignRequest(**options))
     for ov, obj in (({}, "profit"), ({"mainhaul.price_chf_eup": 10.0}, "profit"), ({}, "volume")):
         t0 = time.time()
         r = api.network_design(api.DesignRequest(overrides=ov, objective=obj))

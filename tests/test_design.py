@@ -83,8 +83,13 @@ def test_ranking_splits_shared_stops_by_shipper(ctx):
     assert fees == pytest.approx(5 * vaccines["eup"])
     prices = {s["id"]: s["today_cost_per_eup"] for s in r["segments"]}
     assert vaccines["revenue"] == pytest.approx(vaccines["eup"] * (0.9 * prices["V1"] + 5))
-    road_day = sum(x["eup"] * prices[x["id"]] for x in r["ranking"]["shippers"])
-    assert r["deliverables"]["tco"]["road_today_per_eup"] == pytest.approx(road_day / r["best"]["eup_per_day"])
+    stops, _ = design.build_stops(I, con, ["P1", "V1"], 0.1)
+    road_day, _, _, _ = design.matched_road(I, con, stops, r["best"])
+    tco = r["deliverables"]["tco"]
+    assert tco["road_today_per_eup"] == pytest.approx(road_day / r["best"]["eup_per_day"])
+    assert tco["mainhaul_max_per_eup"] == pytest.approx(tco["road_today_per_eup"] - tco["hub_chain_excl_mainhaul_per_eup"])
+    fixed = sum(r["best"]["costs_day"][k] for k in ("depot_rent", "depot_capital"))
+    assert sum(t["contribution"] for t in r["best"]["routes"]) - fixed == pytest.approx(r["best"]["profit_day"])
     assert sum(x["contribution"] for x in r["ranking"]["served_stops"].values()) == pytest.approx(r["best"]["profit_day"])
 
 
@@ -123,3 +128,36 @@ def test_exact_depots_opens_that_many(ctx):
     I, con = ctx
     r = design.design(I, con, shippers=["V1"], exact_depots=2, max_depots=2, runtime_s=1.0, workers=1)
     assert len(r["best"]["depots"]) == 2
+
+
+def test_pitch_carbon_accounting_and_fixed_quotes(ctx):
+    I, con = ctx
+    args = dict(shippers=["P1", "V1"], max_depots=1, runtime_s=1.0, workers=1,
+                road_uplift=0.2, carbon_chf_t=100)
+    run = design.design(I, con, **args)
+    t = run["deliverables"]["tco"]
+    b = run["best"]
+    assert t["road_today_per_eup"] == pytest.approx(t["road_base_per_eup"] * 1.2 + t["road_co2_per_eup"] * 0.1)
+    assert b["costs_day"]["carbon"] == pytest.approx(b["chain_co2_kg"] * 0.1)
+    original = design.segment_prices(I, con, args["shippers"])
+    repriced = design.segment_prices(I, con, args["shippers"], road_uplift=0.2, carbon_chf_t=100)
+    for segment in run["segments"]:
+        assert segment["price_per_eup"] == pytest.approx(0.9 * original[segment["id"]])
+        assert repriced[segment["id"]] > original[segment["id"]]
+    linked = design.design(I, con, reprice=True, **args)
+    for segment in linked["segments"]:
+        assert segment["price_per_eup"] == pytest.approx(0.9 * repriced[segment["id"]])
+    fixed = b["costs_day"]["depot_rent"] + b["costs_day"]["depot_capital"]
+    assert sum(r["contribution"] for r in b["routes"]) - fixed == pytest.approx(b["profit_day"])
+
+
+def test_no_deliveries_has_no_per_pallet_verdict(ctx):
+    from dataclasses import replace
+
+    I, con = ctx
+    expensive = replace(I, params={**I.params, "mainhaul.price_chf_eup": 10000})
+    run = design.design(expensive, con, shippers=["B1"], max_depots=1, workers=1)
+    assert run["best"]["eup_per_day"] == 0
+    assert run["best"]["profit_day"] < 0
+    assert run["deliverables"]["tco"]["mainhaul_max_per_eup"] is None
+    assert run["deliverables"]["operations"]["hub_staff_hours"] == 0

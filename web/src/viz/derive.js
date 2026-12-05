@@ -7,7 +7,7 @@ import { $, html, clear, originTag } from '../lib/dom.js';
 import { state, subscribe, update, effective, traced } from '../lib/state.js';
 import { fmt, chf, clock, duration, withUnit } from '../lib/format.js';
 import { stackBar } from '../lib/chart.js';
-import { SEG_COLORS, sliderSpec } from './cost.js';
+import { SEG_COLORS, sliderSpec, costParameterLabel } from './cost.js';
 
 const KNOBS = ['demand.pallets_per_stop', 'labour.wage_index', 'demand.eup_per_day'];
 
@@ -18,11 +18,12 @@ export async function initDerive(root) {
     const p = state.meta.parameters.find(x => x.key === key);
     if (!p) continue;
     const log = p.low > 0 && p.high / p.low >= 50;
+    const label = costParameterLabel(p);
     const box = html('label', { class: 'knob' }, knobs);
     const top = html('span', { class: 'knob__top' }, box);
-    html('span', { text: p.label }, top);
+    html('span', { text: label }, top);
     const val = html('b', { class: 'num' }, top);
-    const input = html('input', { type: 'range', class: 'slider', min: log ? 0 : p.low, max: log ? 1000 : p.high, step: log ? 1 : sliderSpec(p).step, 'aria-label': p.label }, box);
+    const input = html('input', { type: 'range', class: 'slider', min: log ? 0 : p.low, max: log ? 1000 : p.high, step: log ? 1 : sliderSpec(p).step, 'aria-label': label }, box);
     const from = s => (log ? Math.round(p.low * (p.high / p.low) ** (s / 1000)) : Math.round(+s * 100) / 100);
     const to = v => (log ? (Math.log(v / p.low) / Math.log(p.high / p.low)) * 1000 : v);
     input.addEventListener('input', () => {

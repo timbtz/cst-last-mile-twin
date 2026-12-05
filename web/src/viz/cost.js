@@ -30,6 +30,8 @@ const GROUPS = [
 
 const VEHICLE_LABEL = id => state.meta?.vehicles.find(v => v.id === id)?.label || id;
 
+export const costParameterLabel = p => p.key === 'demand.eup_per_day' ? 'Worked example · pallets per day' : p.label;
+
 /** Slider mapping: log scale for wide positive ranges, otherwise linear with a nice step. */
 export function sliderSpec(p) {
   const lo = p.low, hi = p.high;
@@ -95,7 +97,7 @@ export async function initCost(root) {
     const id = `p-${p.key.replace(/\W/g, '-')}`;
     const lab = html('label', { for: id, title: `${p.key}${p.note ? ` — ${p.note}` : ''}${p.source_ref ? ` · ${p.source_ref}` : ''}` }, top);
     html('span', { class: `dot dot--${p.origin}`, title: p.origin }, lab);
-    html('span', { text: p.label }, lab);
+    html('span', { text: costParameterLabel(p) }, lab);
     const val = html('span', { class: 'prow__val' }, top);
     const reset = html('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: '↺', title: 'Reset this value', hidden: true, style: 'padding:0 7px;margin-left:4px' }, top);
     reset.addEventListener('click', () => { const o = { ...state.request.overrides }; delete o[p.key]; update({ overrides: o }); });

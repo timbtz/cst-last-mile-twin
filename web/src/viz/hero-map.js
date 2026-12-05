@@ -24,8 +24,7 @@ const VEHICLES = {
   bike: { label: 'e-cargo bike', css: '--bike' }, truck: { label: 'e-truck', css: '--road' },
 };
 
-export async function initHeroMap(root) {
-  // headline numbers of the cost model (live)
+export function initBakeryMetrics() {
   const kpi = k => $(`[data-kpi="${k}"]`, document);
   subscribe(st => {
     const r = st.result?.results;
@@ -36,6 +35,9 @@ export async function initHeroMap(root) {
     kpi('co2').textContent = `${fmt(r.road_co2_kg_per_eup, 1)} → ${fmt(r.hub_co2_kg_per_eup, 2)} kg`;
   });
 
+}
+
+export async function initHeroMap(root) {
   const stage = $('.hero__city', root), mapEl = $('.hero__map', stage), hud = $('.hero__hud', stage), legend = $('.hero__legend', stage);
   const sc = await api.scenario(CASE);
   const put = (k, v) => $$(`[data-n="${k}"]`, root).forEach(el => { el.textContent = v; });

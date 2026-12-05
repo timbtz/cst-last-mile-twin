@@ -275,7 +275,11 @@ export function createNetMap(city, G, { tipEl, boxEl, graph = null }) {
     if (hit) return st.onDepotClick?.(hit.properties.id);
     const cust = st.onCustomerClick && map.getLayer(`${P}cust`) ? map.queryRenderedFeatures([[e.point.x - 4, e.point.y - 4], [e.point.x + 4, e.point.y + 4]], { layers: [`${P}cust`] })[0] : null;
     if (cust) st.onCustomerClick(cust.properties.id);
-    else st.onMapClick?.(e.lngLat);
+    else {
+      const route = st.view.onRoute && map.getLayer(`${P}routes`) && map.queryRenderedFeatures(e.point, { layers: [`${P}routes`] })[0];
+      if (route) st.view.onRoute(Number(route.properties.ri));
+      else st.onMapClick?.(e.lngLat);
+    }
   });
 
   city.layers(addLayers);
