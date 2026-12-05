@@ -202,7 +202,8 @@ function bundleInit(streets) {
     const xs = ps.map(p => p[0]), ys = ps.map(p => p[1]), dx = (Math.max(...xs) - Math.min(...xs)) * 0.12 + 0.004, dy = (Math.max(...ys) - Math.min(...ys)) * 0.12 + 0.003;
     return [[Math.min(...xs) - dx, Math.min(...ys) - dy], [Math.max(...xs) + dx, Math.max(...ys) + dy]];
   };
-  VIEWS.bundle = { bounds: pad(best.r.path), maxZoom: 15.5 };
+  const box = ps => { const xs = ps.map(p => p[0]), ys = ps.map(p => p[1]); return [[Math.min(...xs) - 0.0008, Math.min(...ys) - 0.0006], [Math.max(...xs) + 0.0008, Math.max(...ys) + 0.0006]]; };
+  VIEWS.bundle = { bounds: box(best.r.path), maxZoom: 17, tight: true };   // the whole street path, as close as the screen allows
   const anim = tourAnimation(best.r, best.stops);
   const [[x0, y0], [x1, y1]] = pad(best.r.path), wx = (x1 - x0) * 0.45, wy = (y1 - y0) * 0.45;
   VIEWS.bundleToday = { bounds: [[x0 - wx, y0 - wy], [x1 + wx, y1 + wy]], maxZoom: 15 };
@@ -589,7 +590,10 @@ function apply(name) {
 }
 
 function camera(v) {
-  const wide = innerWidth > 860, pad = wide ? { left: Math.min(520, innerWidth * 0.4), right: 60, top: 90, bottom: STEPS[state.step].clock ? 230 : 70 } : { left: 20, right: 20, top: 80, bottom: 260 };
+  const wide = innerWidth > 860, pad = wide ? (v.tight ? { left: Math.min(540, innerWidth * 0.4), right: 24, top: 64, bottom: 28 }   // a single tour: use every pixel next to the card
+    : { left: Math.min(520, innerWidth * 0.4), right: 60, top: 90, bottom: STEPS[state.step].clock ? 230 : 70 }) : { left: 20, right: 20, top: 80, bottom: 260 };
+  // MapLibre adds the padding a previous step left on the map to a fit's own padding; a tight view starts from none
+  if (v.tight) city.map.setPadding({ top: 0, right: 0, bottom: 0, left: 0 });
   if (v.bounds) city.fit(v.bounds, pad, 1600, { maxZoom: v.maxZoom ?? 13 });
   else city.move({ ...v, padding: v === VIEWS.hero ? { left: 0, right: 0, top: 0, bottom: 0 } : pad }, 1800);
 }
@@ -832,7 +836,7 @@ async function mapInit(agglo, corridor) {
     add({ id: 'zh-bundle-glow', type: 'line', source: 'zh-bundle', paint: { 'line-color': accent, 'line-opacity': 0.25, 'line-width': 10, 'line-blur': 6 } });
     add({ id: 'zh-bundle', type: 'line', source: 'zh-bundle', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': accent, 'line-width': 3.4 } });
     add({ id: 'zh-bundle-runs-glow', type: 'line', source: 'zh-bundle-runs', paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.22, 'line-width': 12, 'line-blur': 6 } });
-    add({ id: 'zh-bundle-runs', type: 'line', source: 'zh-bundle-runs', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 4, 'line-offset': ['*', ['get', 'run'], 3] } });
+    add({ id: 'zh-bundle-runs', type: 'line', source: 'zh-bundle-runs', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 4, 17, 7], 'line-offset': ['interpolate', ['linear'], ['zoom'], 14, ['*', ['get', 'run'], 3], 17, ['*', ['get', 'run'], 6]] } });
     add({ id: 'zh-bundle-dot', type: 'circle', source: 'zh-bundle-n', paint: { 'circle-radius': 12, 'circle-color': ['case', ['==', ['get', 'done'], 1], ['get', 'color'], '#05080c'], 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': 2.5 } });
     add({ id: 'zh-heads', type: 'circle', source: 'zh-heads', paint: { 'circle-color': ['get', 'color'], 'circle-radius': 3.6, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.2 } });
     add({ id: 'zh-hubs', type: 'circle', source: 'zh-hubs', paint: { 'circle-color': ['case', ['==', ['get', 'chosen'], 1], accent, '#05080c'], 'circle-radius': ['case', ['==', ['get', 'chosen'], 1], 9, 6],
@@ -844,10 +848,10 @@ async function mapInit(agglo, corridor) {
       const label = (id, source) => add({ id, type: 'symbol', source, layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': 12.5, 'text-offset': [0, 1.3], 'text-anchor': 'top', 'text-allow-overlap': true },
         paint: { 'text-color': '#ffffff', 'text-halo-color': '#05080c', 'text-halo-width': 1.6 } });
       label('zh-hubs-label', 'zh-hubs'); label('zh-origin-label', 'zh-origin');
-      add({ id: 'zh-bundle-n', type: 'symbol', source: 'zh-bundle-n', layout: { 'text-field': ['get', 'n'], 'text-font': font, 'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true },
-        paint: { 'text-color': ['case', ['==', ['get', 'done'], 1], '#05080c', '#ffffff'] } });
-      add({ id: 'zh-bundle-name', type: 'symbol', source: 'zh-bundle-n', layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': 12.5, 'text-anchor': 'left', 'text-offset': [1.3, 0], 'text-max-width': 12, 'text-optional': true },
+      add({ id: 'zh-bundle-name', type: 'symbol', source: 'zh-bundle-n', layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': 12.5, 'text-variable-anchor': ['left', 'right', 'top', 'bottom', 'top-left', 'bottom-left', 'top-right', 'bottom-right'], 'text-radial-offset': 1.25, 'text-max-width': 12, 'text-padding': 2 },
         paint: { 'text-color': '#ffffff', 'text-halo-color': '#05080c', 'text-halo-width': 1.8 } });
+      add({ id: 'zh-bundle-n', type: 'symbol', source: 'zh-bundle-n', layout: { 'text-field': ['get', 'n'], 'text-font': font, 'text-size': 13, 'text-allow-overlap': true, 'text-padding': 9 },
+        paint: { 'text-color': ['case', ['==', ['get', 'done'], 1], '#05080c', '#ffffff'] } });
     }
     if (MAP) apply(state.step);
   });
