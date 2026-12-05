@@ -229,3 +229,9 @@ a { color: inherit; }
 .more summary { cursor: pointer; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-2); }
 .more .levers { margin-top: 16px; }
 @media (max-width: 860px) { .duo, .duo--chart, .trio { grid-template-columns: 1fr; } .vs__row { grid-template-columns: 1fr; gap: 6px; } .vs__row b { text-align: left; } }
+/* chart slides: number and chart share the width evenly, and nothing may run into its neighbour */
+.duo--chart { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(28px, 4vw, 64px); }
+.duo--chart > div { min-width: 0; }
+.duo--chart .big { font-size: clamp(38px, 4.4vw, 72px); }
+.trio--2 b { font-size: clamp(20px, 2vw, 30px); letter-spacing: -.035em; }
+.trio--2 { gap: 28px; }
