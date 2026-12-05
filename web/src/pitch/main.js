@@ -229,25 +229,35 @@ function bundleInit(streets) {
   // today's tours on real streets (scripts/geo/build_bundle_streets.py), when the file matches this plan; kept apart from r.path
   if (streets && streets.tour === D.cst.routes.indexOf(best.r))
     for (const e of streets.routes) { const rr = D.road.routes[e.i]; if (rr && e.g && e.n === rr.path.length) rr.street = polyline(e.g); }
-  let km = 0, hours = 0;
+  // the same tours counted inside the city only: each starts and ends at this tour's hub instead of its far origin
+  const hubAt = D.hubById.get(best.r.depot), H = hubAt ? [hubAt.lon, hubAt.lat] : best.r.path[0];
+  const leg = (a, b) => Math.hypot((a[0] - b[0]) * 75500, (a[1] - b[1]) * 111200) * 1.3 / 1000;   // straight line × 1.3, as the model
+  let km = 0, hours = 0, cityKm = 0, cityHours = 0;
   for (const r of road) {
     const w = r.stops.map(([id]) => (D.byId.has(id) ? q(D.byId.get(id)) : 0)), tot = w.reduce((a, b) => a + b, 0) || 1;
     const share = r.stops.reduce((a, [id], k) => a + (ids.has(id) ? w[k] : 0), 0) / tot;
     km += r.km * share;
     hours += (r.t1 - r.t0) * share;
+    const p = r.path.map(x => (leg(x, r.path[0]) < 0.04 ? H : x));
+    let k = 0;
+    for (let i = 1; i < p.length; i++) k += leg(p[i - 1], p[i]);
+    const svc = r.stops.reduce((a, [id]) => a + (D.byId.get(id)?.service_min || 15) / 60, 0);
+    cityKm += k * share;
+    cityHours += (k / (r.v.startsWith('van') ? 22 : 20) + svc) * share;   // routing.py city speeds: truck 20, van 22 km/h
   }
   const origin = new Map([[D.consolidation.id, D.consolidation.name], ...D.streams.map(t => [t.origin.id, t.origin.name])]);
   const pad = ps => {
     const xs = ps.map(p => p[0]), ys = ps.map(p => p[1]), dx = (Math.max(...xs) - Math.min(...xs)) * 0.12 + 0.004, dy = (Math.max(...ys) - Math.min(...ys)) * 0.12 + 0.003;
     return [[Math.min(...xs) - dx, Math.min(...ys) - dy], [Math.max(...xs) + dx, Math.max(...ys) + dy]];
   };
-  VIEWS.bundle = { bounds: pad(best.r.path), maxZoom: 15.5 };
+  const box = ps => { const xs = ps.map(p => p[0]), ys = ps.map(p => p[1]); return [[Math.min(...xs) - 0.0008, Math.min(...ys) - 0.0006], [Math.max(...xs) + 0.0008, Math.max(...ys) + 0.0006]]; };
+  VIEWS.bundle = { bounds: box(best.r.path), maxZoom: 17, tight: true };   // the whole street path, as close as the screen allows
   const anim = tourAnimation(best.r, best.stops);
   const [[x0, y0], [x1, y1]] = pad(best.r.path), wx = (x1 - x0) * 0.45, wy = (y1 - y0) * 0.45;
   VIEWS.bundleToday = { bounds: [[x0 - wx, y0 - wy], [x1 + wx, y1 + wy]], maxZoom: 15 };
   D.bundle = { ...best, ...anim, ids: [...ids], carriers: best.score[0], km: best.r.km,          // same basis as today's trucks (straight line × 1.3)
    
-    road: { routes: road, trucks: road.length, km, hours, origins: [...new Set(road.map(r => origin.get(r.depot) || r.depot))] } };
+    road: { routes: road, trucks: road.length, km, hours, cityKm, cityHours, origins: [...new Set(road.map(r => origin.get(r.depot) || r.depot))] } };
 }
 
 const RUN_COLORS = ['#35d399', '#5ad1ff', '#ffd166', '#ff8fab', '#b394ff'];
@@ -371,7 +381,7 @@ function bundleTexts() {
   const R = B.road, Rd = D.road.parts, Cp = D.cst.parts;
   // driving cost at the model's own rates: CHF per km and per hour, today's trucks with their surcharges
   const roadRate = { km: Rd.km / D.road.km, h: Rd.time / D.road.hours, sur: Rd.surcharge / (Rd.km + Rd.time) };
-  const roadCost = (R.km * roadRate.km + R.hours * roadRate.h) * (1 + roadRate.sur);
+  const roadCost = (R.cityKm * roadRate.km + R.cityHours * roadRate.h) * (1 + roadRate.sur);
   const hubH = r.t1 - r.t0, hubCost = B.km * Cp.routing_km / D.cst.km + hubH * Cp.routing_time / D.cst.hours;
   const vans = R.routes.filter(x => x.v.startsWith('van')).length, trucks = R.trucks - vans;
   $('#bundle-today-h').textContent = `${R.trucks} delivery tours today. With the hub, one.`;
@@ -380,9 +390,9 @@ function bundleTexts() {
     row('Vehicles', `${trucks} diesel truck${trucks === 1 ? '' : 's'}${vans ? ` + ${vans} van${vans === 1 ? '' : 's'}` : ''}`, '1 electric truck'),
     row('Companies driving', `${B.carriers} carriers`, '1 operator'),
     row('Tours', fmt(R.trucks, 0), r.trips > 1 ? `1 (${r.trips} runs)` : '1'),
-    row('Starts from', R.origins.join(', '), `Hub ${hub}, in the city`),
-    row('Driving for these stops', `${fmt(R.km, 0)} km`, `${fmt(B.km, 0)} km`),
-    row('Vehicle hours', `${fmt(R.hours, 1)} h`, `${fmt(hubH, 1)} h`),
+    row('Counted from', `Hub ${hub}, same start`, `Hub ${hub}`),
+    row('Driving in the city', `${fmt(R.cityKm, 0)} km`, `${fmt(B.km, 0)} km`),
+    row('Vehicle hours', `${fmt(R.cityHours, 1)} h`, `${fmt(hubH, 1)} h`),
     row('Driving cost', `CHF ${fmt(roadCost, 0)}`, `CHF ${fmt(hubCost, 0)}`),
   ].join('');
   $('#bt-verdict').innerHTML = `Driving these ${B.stops.length} stops costs <b>CHF ${fmt(roadCost - hubCost, 0)} less</b> a day, <b>${fmt((1 - hubCost / roadCost) * 100, 0)}%</b> less than today.`;
@@ -652,7 +662,10 @@ function apply(name) {
 }
 
 function camera(v) {
-  const wide = innerWidth > 860, pad = wide ? { left: Math.min(520, innerWidth * 0.4), right: 60, top: 90, bottom: STEPS[state.step].clock ? 230 : 70 } : { left: 20, right: 20, top: 80, bottom: 260 };
+  const wide = innerWidth > 860, pad = wide ? (v.tight ? { left: Math.min(540, innerWidth * 0.4), right: 24, top: 64, bottom: 28 }   // a single tour: use every pixel next to the card
+    : { left: Math.min(520, innerWidth * 0.4), right: 60, top: 90, bottom: STEPS[state.step].clock ? 230 : 70 }) : { left: 20, right: 20, top: 80, bottom: 260 };
+  // MapLibre adds the padding a previous step left on the map to a fit's own padding; a tight view starts from none
+  if (v.tight) city.map.setPadding({ top: 0, right: 0, bottom: 0, left: 0 });
   if (v.bounds) city.fit(v.bounds, pad, 1600, { maxZoom: v.maxZoom ?? 13 });
   else city.move({ ...v, padding: v === VIEWS.hero ? { left: 0, right: 0, top: 0, bottom: 0 } : pad }, 1800);
 }
@@ -895,7 +908,7 @@ async function mapInit(agglo, corridor) {
     add({ id: 'zh-bundle-glow', type: 'line', source: 'zh-bundle', paint: { 'line-color': accent, 'line-opacity': 0.25, 'line-width': 10, 'line-blur': 6 } });
     add({ id: 'zh-bundle', type: 'line', source: 'zh-bundle', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': accent, 'line-width': 3.4 } });
     add({ id: 'zh-bundle-runs-glow', type: 'line', source: 'zh-bundle-runs', paint: { 'line-color': ['get', 'color'], 'line-opacity': 0.22, 'line-width': 12, 'line-blur': 6 } });
-    add({ id: 'zh-bundle-runs', type: 'line', source: 'zh-bundle-runs', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 4, 'line-offset': ['*', ['get', 'run'], 3] } });
+    add({ id: 'zh-bundle-runs', type: 'line', source: 'zh-bundle-runs', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 4, 17, 7], 'line-offset': ['interpolate', ['linear'], ['zoom'], 14, ['*', ['get', 'run'], 3], 17, ['*', ['get', 'run'], 6]] } });
     add({ id: 'zh-bundle-dot', type: 'circle', source: 'zh-bundle-n', paint: { 'circle-radius': 12, 'circle-color': ['case', ['==', ['get', 'done'], 1], ['get', 'color'], '#05080c'], 'circle-stroke-color': ['get', 'color'], 'circle-stroke-width': 2.5 } });
     add({ id: 'zh-heads', type: 'circle', source: 'zh-heads', paint: { 'circle-color': ['get', 'color'], 'circle-radius': 3.6, 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.2 } });
     add({ id: 'zh-hubs', type: 'circle', source: 'zh-hubs', paint: { 'circle-color': ['case', ['==', ['get', 'chosen'], 1], accent, '#05080c'], 'circle-radius': ['case', ['==', ['get', 'chosen'], 1], 9, 6],
@@ -907,10 +920,10 @@ async function mapInit(agglo, corridor) {
       const label = (id, source) => add({ id, type: 'symbol', source, layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': 12.5, 'text-offset': [0, 1.3], 'text-anchor': 'top', 'text-allow-overlap': true },
         paint: { 'text-color': '#ffffff', 'text-halo-color': '#05080c', 'text-halo-width': 1.6 } });
       label('zh-hubs-label', 'zh-hubs'); label('zh-origin-label', 'zh-origin');
-      add({ id: 'zh-bundle-n', type: 'symbol', source: 'zh-bundle-n', layout: { 'text-field': ['get', 'n'], 'text-font': font, 'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true },
-        paint: { 'text-color': ['case', ['==', ['get', 'done'], 1], '#05080c', '#ffffff'] } });
-      add({ id: 'zh-bundle-name', type: 'symbol', source: 'zh-bundle-n', layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': 12.5, 'text-anchor': 'left', 'text-offset': [1.3, 0], 'text-max-width': 12, 'text-optional': true },
+      add({ id: 'zh-bundle-name', type: 'symbol', source: 'zh-bundle-n', layout: { 'text-field': ['get', 'name'], 'text-font': font, 'text-size': 12.5, 'text-variable-anchor': ['left', 'right', 'top', 'bottom', 'top-left', 'bottom-left', 'top-right', 'bottom-right'], 'text-radial-offset': 1.25, 'text-max-width': 12, 'text-padding': 2 },
         paint: { 'text-color': '#ffffff', 'text-halo-color': '#05080c', 'text-halo-width': 1.8 } });
+      add({ id: 'zh-bundle-n', type: 'symbol', source: 'zh-bundle-n', layout: { 'text-field': ['get', 'n'], 'text-font': font, 'text-size': 13, 'text-allow-overlap': true, 'text-padding': 9 },
+        paint: { 'text-color': ['case', ['==', ['get', 'done'], 1], '#05080c', '#ffffff'] } });
     }
     if (MAP) apply(state.step);
   });
