@@ -69,6 +69,7 @@ async function boot() {
   panels();
   ticks();
   steps();
+  keys();
   try { await mapInit(agglo, corridor); } catch (err) {
     console.warn('[pitch] map unavailable', err);
     $('#map-note').textContent = 'The map could not be loaded. The numbers below do not depend on it.';
@@ -95,6 +96,43 @@ function segRow(s, extra = '') {
     <div class="segrow__t">${s.top.map(t => `${t.name.replace(/ · .*/, '')} ${fmt(t.eup, 0)}`).join(' · ')}</div></div>`;
 }
 
+// what rides back from a segment's stops: examples, our assumption like the return shares themselves
+const TAKE_BACK = {
+  food: ['Empty crates and roll containers', 'Cardboard and film for recycling', 'Deposit bottles'],
+  gastro: ['Reusable crates and roll containers', 'Empty kegs and deposit bottles', 'Cardboard'],
+  nonfood: ['Customer returns', 'Cardboard and packaging', 'Empty pallets'],
+  b2b: ['Finished goods on their way out of the city', 'Bagged flour, baled cardboard, beer', 'Empty pallets and load carriers'],
+};
+
+/** A 24-hour dial with the delivery windows as arcs, and the length of one stop as a slice of an hour in the middle. */
+function segClock(s) {
+  const C = 80, R = 62, color = segColor(s.id), pt = (h, r) => { const a = (h / 24) * 2 * Math.PI - Math.PI / 2; return [C + r * Math.cos(a), C + r * Math.sin(a)]; };
+  const arc = (h0, h1, r) => { const [x0, y0] = pt(h0, r), [x1, y1] = pt(h1, r); return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${h1 - h0 > 12 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
+  const ticks = Array.from({ length: 24 }, (_, h) => { const [x0, y0] = pt(h, R + 9), [x1, y1] = pt(h, R + (h % 6 ? 12 : 15)); return `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="rgba(159,176,192,${h % 6 ? 0.35 : 0.8})" stroke-width="1"/>`; }).join('');
+  const labels = [[0, '00'], [6, '06'], [12, '12'], [18, '18']].map(([h, t]) => { const [x, y] = pt(h, R + 25); return `<text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" class="segclock__h">${t}</text>`; }).join('');
+  const wins = s.windows.map(([a, b]) => `<path d="${arc(a, b, R)}" fill="none" stroke="${color}" stroke-width="13" stroke-linecap="butt" opacity="${s.windows.length > 1 ? 0.6 : 1}"/>`).join('');
+  // the stop: a slice of one hour
+  const m = Math.min(59.9, s.service_min), r = 30, e = (m / 60) * 2 * Math.PI - Math.PI / 2, ex = C + r * Math.cos(e), ey = C + r * Math.sin(e);
+  const slice = `<circle cx="${C}" cy="${C}" r="${r}" fill="rgba(159,176,192,.1)"/><path d="M${C} ${C} L${C} ${C - r} A${r} ${r} 0 ${m > 30 ? 1 : 0} 1 ${ex.toFixed(1)} ${ey.toFixed(1)} Z" fill="#e8edf2" opacity=".9"/>`;
+  return `<svg viewBox="-28 -28 216 216" class="segclock" role="img" aria-label="Delivery ${s.windows.map(hours).join(', ')}; ${s.service_min} minutes a stop">
+    <circle cx="${C}" cy="${C}" r="${R}" fill="none" stroke="rgba(159,176,192,.16)" stroke-width="13"/>${wins}${ticks}${labels}${slice}</svg>`;
+}
+
+function segCard(s) {
+  const out = s.eup_back + s.eup_out;
+  return `<div class="segcard__top">${segClock(s)}
+      <div class="segcard__n">
+        <div><b>${fmt(s.eup_in, 0)}</b><span class="mono">pallets a day in</span></div>
+        <div><b>${fmt(s.sites, 0)}</b><span class="mono">sites</span></div>
+      </div></div>
+    <div class="segcard__key">
+      <span><i style="background:${segColor(s.id)}"></i>Delivery window <b>${s.windows.map(hours).join(' · ')}</b></span>
+      <span><i style="background:#e8edf2"></i>One stop takes <b>${s.service_min} min</b></span>
+    </div>
+    <div class="segrow__m">${kindsOf(s.id).map(t => `<span class="chip">${t}</span>`).join('')}</div>
+    ${out >= 1 ? `<div class="segcard__back"><div class="mono">What we take back · ${fmt(out, 0)} pallets a day</div><ul>${TAKE_BACK[s.id].map(t => `<li>${t}</li>`).join('')}</ul></div>` : ''}`;
+}
+
 /** What the dots of a segment are: counts by site kind, then the hand-placed sites by name. */
 function kindsOf(seg) {
   const n = new Map(), named = [];
@@ -109,6 +147,7 @@ function kindsOf(seg) {
 function texts() {
   const seg = Object.fromEntries(D.segments.map(s => [s.id, s]));
   for (const el of $$('[data-segs]')) el.innerHTML = el.dataset.segs.split(',').map(id => segRow(seg[id])).join('');
+  for (const el of $$('[data-seg-card]')) el.innerHTML = segCard(seg[el.dataset.segCard]);
   $('#road-segments').innerHTML = [...D.segments].sort((a, b) => b.eup_in - a.eup_in).slice(0, 4).map(s =>
     `<div class="segrow"><div class="segrow__h"><i style="background:${segColor(s.id)}"></i>${s.label}<b>CHF ${fmt(s.road_per_eup, 0)}</b></div></div>`).join('');
 
@@ -502,6 +541,30 @@ function steps() {
   els.forEach(el => io.observe(el));
   let raf = 0;
   addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; scrub(); }); }, { passive: true });
+}
+
+/** Arrow keys, Page Up/Down and Space move slide by slide; a tall step plays in four moves. */
+function keys() {
+  const stops = () => {
+    const ih = innerHeight, out = [0];
+    for (const el of $$('[data-step], .slide')) {
+      const r = el.getBoundingClientRect(), top = r.top + scrollY;
+      if (el.classList.contains('slide')) out.push(top);
+      else if (el.dataset.scrub) for (const f of [0.02, 0.35, 0.68, 1]) out.push(top + f * (r.height - ih * 0.2) - ih * 0.5);
+      else out.push(top + r.height / 2 - ih / 2);
+    }
+    const max = document.documentElement.scrollHeight - ih;
+    return [...new Set(out.map(v => Math.round(Math.max(0, Math.min(max, v)))))].sort((x, y) => x - y);
+  };
+  addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, select, textarea, summary, [contenteditable]')) return;
+    const dir = ['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key) ? 1 : ['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key) ? -1 : 0;
+    if (!dir || (e.key === ' ' && e.target.closest?.('button, a'))) return;
+    e.preventDefault();
+    const all = stops(), y = scrollY;
+    const to = dir > 0 ? all.find(v => v > y + 12) : all.filter(v => v < y - 12).at(-1);
+    if (to != null) scrollTo({ top: to, behavior: reduced() ? 'auto' : 'smooth' });
+  });
 }
 
 /** A tall step maps its scroll progress onto the hours of the day. */
