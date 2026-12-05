@@ -11,7 +11,7 @@ Based on 15,100 pallets across 1,106 delivery sites, our model estimates:
 - **84% fewer road kilometres**
 - **90% lower CO₂ emissions**
 - **CHF 36.6 million annual savings** before tunnel costs
-- **CHF 12.6 million/km** maximum affordable tunnel investment
+- **CHF 12.6 million/km** maximum affordable tunnel investment (delta)
 
 ## Run locally
 
