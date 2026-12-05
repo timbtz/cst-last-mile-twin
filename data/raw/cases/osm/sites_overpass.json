@@ -1,0 +1,320 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API 0.7.62.11 87bfad18",
+  "osm3s": {
+    "timestamp_osm_base": "2026-12-04T21:23:36Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+
+{
+  "type": "node",
+  "id": 1070743614,
+  "lat": 47.3419652,
+  "lon": 7.8642478,
+  "tags": {
+    "amenity": "fuel",
+    "brand": "Coop Tankstelle",
+    "compressed_air": "yes",
+    "fuel:diesel": "yes",
+    "fuel:octane_95": "yes",
+    "fuel:octane_98": "yes",
+    "name": "Coop Tankstelle"
+  }
+},
+{
+  "type": "node",
+  "id": 1428105128,
+  "lat": 47.3432678,
+  "lon": 7.8711234,
+  "tags": {
+    "brand": "Coop",
+    "brand:wikidata": "Q432564",
+    "brand:wikipedia": "de:Coop (Schweiz)",
+    "name": "Coop",
+    "shop": "supermarket",
+    "wheelchair": "limited"
+  }
+},
+{
+  "type": "node",
+  "id": 1428107208,
+  "lat": 47.3419760,
+  "lon": 7.8645608,
+  "tags": {
+    "addr:city": "Wangen b. Olten",
+    "addr:country": "CH",
+    "addr:housenumber": "20",
+    "addr:postcode": "4612",
+    "addr:street": "Dorfstrasse",
+    "brand": "Coop Pronto",
+    "brand:wikidata": "Q1129777",
+    "brand:wikipedia": "de:Coop Mineraloel",
+    "name": "Coop Pronto",
+    "operator": "Coop Mineraloel",
+    "shop": "convenience",
+    "website": "https://www.coop-pronto.ch/"
+  }
+},
+{
+  "type": "node",
+  "id": 2963927401,
+  "lat": 47.3665512,
+  "lon": 8.0757586,
+  "tags": {
+    "addr:city": "Suhr",
+    "addr:housenumber": "2",
+    "addr:postcode": "5034",
+    "addr:street": "Obertelweg",
+    "landuse": "industrial",
+    "name": "Mittelland Molkerei AG",
+    "phone": "+41 58 227 41 41"
+  }
+},
+{
+  "type": "node",
+  "id": 4847512287,
+  "lat": 47.3894994,
+  "lon": 8.5261718,
+  "tags": {
+    "addr:city": "Zürich",
+    "addr:country": "CH",
+    "addr:housenumber": "306",
+    "addr:postcode": "8005",
+    "addr:street": "Sihlquai",
+    "man_made": "works",
+    "name": "Swissmill",
+    "operator": "Coop Genossenschaft"
+  }
+},
+{
+  "type": "node",
+  "id": 11147902500,
+  "lat": 47.3389112,
+  "lon": 7.8633894,
+  "tags": {
+    "man_made": "works",
+    "name": "Coop Verteilzentrale Wangen bei Olten"
+  }
+},
+{
+  "type": "node",
+  "id": 12098688689,
+  "lat": 47.2791119,
+  "lon": 7.7164575,
+  "tags": {
+    "man_made": "works",
+    "name": "Bell"
+  }
+},
+{
+  "type": "node",
+  "id": 13130355089,
+  "lat": 47.3875008,
+  "lon": 8.1421056,
+  "tags": {
+    "man_made": "works",
+    "name": "Panofina",
+    "operator": "Coop",
+    "product": "bread",
+    "website": "https://www.coop.ch/de/unternehmen/ueber-uns/wer-wir-sind/produktion.html"
+  }
+},
+{
+  "type": "node",
+  "id": 14085644175,
+  "lat": 47.2789706,
+  "lon": 7.7016681,
+  "tags": {
+    "man_made": "works",
+    "name": "Galexis"
+  }
+},
+{
+  "type": "way",
+  "id": 25488392,
+  "center": {
+    "lat": 47.3864215,
+    "lon": 8.1398999
+  },
+  "tags": {
+    "addr:city": "Schafisheim",
+    "addr:country": "CH",
+    "addr:housenumber": "2",
+    "addr:postcode": "5503",
+    "addr:street": "Dammweg",
+    "alt_name": "JUMBO Schafisheim",
+    "branch": "Schafisheim",
+    "brand": "Jumbo",
+    "brand:wikidata": "Q1713190",
+    "building": "industrial",
+    "name": "Jumbo",
+    "operator": "Coop Genossenschaft",
+    "phone": "+41 62 885 60 20",
+    "shop": "doityourself",
+    "website": "https://www.jumbo.ch/de/filialen/jumbo-schafisheim"
+  }
+},
+{
+  "type": "way",
+  "id": 39607078,
+  "center": {
+    "lat": 47.3892738,
+    "lon": 8.5267345
+  },
+  "tags": {
+    "industrial": "grinding_mill",
+    "landuse": "industrial",
+    "name": "Swissmill"
+  }
+},
+{
+  "type": "way",
+  "id": 55567495,
+  "center": {
+    "lat": 47.3342425,
+    "lon": 7.8416088
+  },
+  "tags": {
+    "addr:city": "Hägendorf",
+    "addr:housenumber": "9",
+    "addr:postcode": "4614",
+    "addr:street": "Eigasse",
+    "brand": "Coop",
+    "brand:wikidata": "Q432564",
+    "brand:wikipedia": "de:Coop (Schweiz)",
+    "building": "retail",
+    "name": "Coop",
+    "shop": "supermarket",
+    "source": "SO!GIS Import",
+    "wheelchair": "yes"
+  }
+},
+{
+  "type": "way",
+  "id": 158602202,
+  "center": {
+    "lat": 47.3863874,
+    "lon": 8.1306738
+  },
+  "tags": {
+    "amenity": "fuel",
+    "branch": "Hunzenschwil",
+    "brand": "Coop",
+    "building": "roof",
+    "compressed_air": "yes",
+    "fuel:LH2": "yes",
+    "fuel:adblue": "yes",
+    "fuel:diesel": "yes",
+    "fuel:h35": "yes",
+    "fuel:h70": "yes",
+    "fuel:octane_95": "yes",
+    "fuel:octane_98": "yes",
+    "layer": "1",
+    "name": "Coop",
+    "operator": "Coop Mineraloel",
+    "source": "AGIS 2016"
+  }
+},
+{
+  "type": "way",
+  "id": 172020871,
+  "center": {
+    "lat": 47.5250441,
+    "lon": 7.6839522
+  },
+  "tags": {
+    "building": "yes",
+    "name": "Coop Tankstelle"
+  }
+},
+{
+  "type": "way",
+  "id": 531434285,
+  "center": {
+    "lat": 47.5300391,
+    "lon": 7.6894106
+  },
+  "tags": {
+    "addr:city": "Pratteln",
+    "addr:country": "CH",
+    "addr:housenumber": "70",
+    "addr:postcode": "4133",
+    "addr:street": "Salinenstrasse",
+    "alt_name": "Coop/Halba Factory, Basel (BL, CH) Pratteln",
+    "building": "industrial",
+    "building:levels": "5",
+    "name": "Coop-Produktionszentrum Pratteln Salina Raurica",
+    "operator": "Coop Genossenschaft",
+    "website": "https://chocolatshalba.ch/"
+  }
+},
+{
+  "type": "way",
+  "id": 554219427,
+  "center": {
+    "lat": 47.3899283,
+    "lon": 8.5265326
+  },
+  "tags": {
+    "addr:city": "Zürich",
+    "addr:country": "CH",
+    "addr:housenumber": "298",
+    "addr:postcode": "8005",
+    "addr:street": "Sihlquai",
+    "building": "industrial",
+    "building:colour": "#ffffff",
+    "building:levels": "5",
+    "industrial": "grinding_mill",
+    "name": "Swissmill",
+    "old_name": "Stadtmühle",
+    "operator": "Coop Genossenschaft",
+    "start_date": "1894"
+  }
+},
+{
+  "type": "way",
+  "id": 680684675,
+  "center": {
+    "lat": 47.3863969,
+    "lon": 8.1308456
+  },
+  "tags": {
+    "addr:city": "Hunzenschwil",
+    "addr:country": "CH",
+    "addr:housenumber": "1",
+    "addr:postcode": "5502",
+    "addr:street": "Gewerbestrasse",
+    "branch": "Hunzenschwil",
+    "brand": "Coop Pronto",
+    "brand:wikidata": "Q1129777",
+    "brand:wikipedia": "de:Coop Mineraloel",
+    "building": "retail",
+    "cash_withdrawal": "postfinance_card",
+    "cash_withdrawal:fee": "no",
+    "cash_withdrawal:purchase_required": "no",
+    "cash_withdrawal:type": "checkout",
+    "name": "Coop Pronto",
+    "opening_hours": "Mo-Su 06:00-23:00",
+    "operator": "Coop Mineraloel",
+    "phone": "+41 62 897 61 17",
+    "shop": "convenience",
+    "website": "https://www.coop-pronto.ch/de/standort/hunzenschwil/"
+  }
+},
+{
+  "type": "way",
+  "id": 776524119,
+  "center": {
+    "lat": 47.3359137,
+    "lon": 7.8580601
+  },
+  "tags": {
+    "landuse": "industrial",
+    "man_made": "works",
+    "name": "Manor Food Verteilzentrale"
+  }
+}
+
+  ]
+}

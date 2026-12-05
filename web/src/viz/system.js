@@ -348,7 +348,7 @@ export async function initSystem(root) {
       net.setArrivals(best.routes);
       net.render(resultView({ withClock: true, routesOp: 0.42 }));
       resultLegend();
-      title('The plan the solver returns', [['live', 'PyVRP'], ['illustrative', 'replay time-compressed']]);
+      title('Default scenario · best plan found', [['live', 'PyVRP'], ['illustrative', 'replay time-compressed']]);
       const row = html('div', { class: 'pp-clock' }, panel);
       clockUi.time = html('span', { class: 'pp-clock__t num', text: clock(simClock.time) }, row);
       const play = html('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: simClock.still ? 'Static frame' : 'Pause', disabled: simClock.still,
@@ -364,7 +364,7 @@ export async function initSystem(root) {
       const big = html('div', { class: 'pp-kpis' }, panel);
       big.innerHTML = [
         ['Warehouses opened', fmt(best.depots.length), best.depots.map(x => x.name.replace('Hub Zürich ', '')).join(', ')],
-        ['Stops with deliveries', `${fmt(best.served)} / ${fmt(best.served + (best.unserved?.length || 0))}`, `${fmt(best.eup_per_day, 0)} pallets delivered per day`],
+        ['Stops with deliveries', `${fmt(best.served)} / ${fmt(best.served + (best.unserved?.length || 0))}`, `daily pallets delivered / offered: ${fmt(best.eup_per_day, 0)} / ${fmt(D.design.demand?.offered_eup, 0)}`],
         ['Revenue per day', chf(best.revenue_day, 0), `${fmt(best.routes.length)} tours, ${fmt(best.distance_km, 0)} km`],
         ['Profit per year', money(best.profit_year), base ? `${d >= 0 ? '+' : '−'}${money(Math.abs(d)).replace('CHF ', 'CHF ')} vs ${base.label}` : ''],
         ['Investment', money(best.capex_chf), best.payback_years != null ? `payback ${fmt(best.payback_years, 1)} years` : 'no payback at these inputs'],

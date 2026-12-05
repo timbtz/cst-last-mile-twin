@@ -23,6 +23,9 @@ export async function initPilot(root) {
     const setup = 25000;
     const total = (chainDay + shuttleDay) * days + setup;
 
+    for (const [key, value] of Object.entries({ budget: chf(total, 0), weeks: '2 + 8 + 2 weeks', target: '98%' })) {
+      document.querySelector(`[data-pitch="${key}"]`).textContent = value;
+    }
     const grid = html('div', { class: 'pilot__grid' }, host);
     const card = (k, title, bodyHtml, origin, label) => {
       const c = html('article', { class: 'card pilot__card' }, grid);
@@ -40,7 +43,7 @@ export async function initPilot(root) {
        <li><b>Weeks ${WEEKS.setup + WEEKS.run + 1}–${WEEKS.setup + WEEKS.run + WEEKS.review}:</b> evaluation against the KPIs, decision to scale</li></ul>`, 'assumption', 'our plan');
     card('What it costs', `${chf(total, 0)} for the whole pilot`,
       `<ul><li>Hub and last mile: ${chf(r.hub_cost_excl_mainhaul_per_eup)} × ${fmt(q)} pallets = <b>${chf(chainDay, 0)}</b> a day (${lm.vehicles} × e-van, handling, ${fmt(traced('hub.area_m2', null, res)?.value ?? 0)} m² of dock space)</li>
-       <li>Stand-in for the funicular: one consolidated truck shuttle from Härkingen at night, <b>${chf(shuttleDay, 0)}</b> a day = ${chf(shuttleDay / q)} per pallet (${fmt(2 * P['geo.road_distance_km'])} km, ${fmt(shuttleH, 1)} h)</li>
+       <li>Stand-in for the funicular: one consolidated truck shuttle from Härkingen within permitted hours, <b>${chf(shuttleDay, 0)}</b> a day = ${chf(shuttleDay / q)} per pallet (${fmt(2 * P['geo.road_distance_km'])} km, ${fmt(shuttleH, 1)} h)</li>
        <li>One-off set-up (dock equipment, IT, signage): ${chf(setup, 0)}</li>
        <li>${days} delivery days → <b>${chf(total / (days * q))}</b> per pallet all-in (${chf((chainDay + shuttleDay) / q)} without the set-up), against ${chf(r.road_cost_per_eup)} for today's truck. The truck shuttle is the expensive part the funicular replaces.</li></ul>`, 'live', 'cost model · set-up is an assumption');
     card('With whom', 'Five partners, each with a reason',

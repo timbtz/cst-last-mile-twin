@@ -1,0 +1,7 @@
+[out:json][timeout:60];
+(
+ nwr["name"~"Hardfeld|Vorbahnhof|Freiverlad"](47.375,8.47,47.40,8.53);
+ nwr["operator"~"[Rr]ail[Cc]are"](47.2,7.6,47.5,8.6);
+ nwr["name"~"[Rr]ail[Cc]are"](47.2,7.6,47.5,8.6);
+);
+out center tags;

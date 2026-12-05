@@ -261,23 +261,23 @@ async function wtp(card) {
   const sur = await api.table('surcharge');
   const S = id => sur.find(s => s.id === id);
   const val = s => (s ? (s.kind.startsWith('pct') ? `+${fmt(s.value * 100, 0)} %` : `CHF ${fmt(s.value, 0)}`) : '–');
-  answer(card, 'Hypothesis: shippers with a deadline pay for the window, retailers and the city value zero-emission and night delivery, and the receivers gain most from not holding stock but rarely pay for transport.');
+  answer(card, 'The shipper usually signs the transport contract. Test whether the buyer will pay for the service and whether the receiving site can use it.');
   const anchors = html('div', { class: 'wtp__anchors' }, host);
-  html('span', { class: 'small muted', text: 'What the road market charges today:' }, anchors);
+  html('span', { class: 'small muted', text: 'Published road-service benchmarks in the case data' }, anchors);
   for (const id of ['delivery_by_0800', 'fixed_time_30min', 'time_window_2h', 'slot_booking', 'off_hours', 'refrigerated']) {
     const s = S(id); if (!s) continue;
-    anchors.appendChild(originTag('cst', `${s.label}: ${val(s)}${s.kind.includes('shipment') ? ' per shipment' : ''} · ${s.source_ref}`));
+    anchors.appendChild(originTag('cst', `${s.label}: ${val(s)}${s.kind.includes('shipment') ? ' per shipment' : s.kind === 'pct_hourly_rate' ? ' of hourly rates' : s.kind === 'pct_vehicle_rate' ? ' of vehicle rates' : ''} · ${s.source_ref}`));
   }
   const by08 = S('delivery_by_0800'), w2 = S('time_window_2h'), off = S('off_hours'), ref = S('refrigerated');
   const COLS = ['Tight time window', 'Zero-emission delivery', 'Night / early delivery', 'No storage in the city'];
   const L = { 3: 'high', 2: 'medium', 1: 'low', 0: 'none' };
   const ROWS = [
-    ['Pharma wholesaler', 'shipper · pays', [[3, `Pharmacies order twice a day; anchor ${val(w2)} per 2-hour window`], [1, 'No tender asks for it yet'], [1, 'Pharmacies are closed at night'], [2, 'Could replace a regional depot']]],
-    ['Pharmacies', 'receiver · benefits', [[3, 'Same-day medicines are the service promise'], [1, 'Nice to have'], [0, 'Nobody on site'], [3, 'Small back rooms, twice-daily delivery is the stock']]],
-    ['Bakery chain', 'shipper and receiver · pays', [[3, `Before opening or the day is lost; anchor ${val(by08)} for delivery by 08:00`], [2, 'Brand value, quiet in residential streets'], [3, `Already pays night work; anchor ${val(off)} off-hours`], [1, 'Bakes daily, no stock']]],
-    ['Fruit & veg wholesaler', 'shipper · pays', [[2, 'Kitchens need goods before prep'], [1, 'Margin too thin'], [2, `Early drops; refrigerated ${val(ref)}`], [2, 'A city cross-dock saves its own depot']]],
+    ['Pharma wholesaler', 'shipper · pays', [[3, `Pharmacies order twice a day; anchor ${val(w2)} per 2-hour window`], [1, 'Check the wholesaler’s tender criteria'], [1, 'Confirm secure handover and receiving hours'], [2, 'Could replace a regional depot']]],
+    ['Pharmacies', 'receiver · benefits', [[3, 'Same-day medicines are the service promise'], [1, 'Nice to have'], [0, 'Check whether unattended receipt is possible'], [3, 'Small back rooms, twice-daily delivery is the stock']]],
+    ['Bakery chain', 'shipper and receiver · pays', [[3, `Before opening or the day is lost; anchor ${val(by08)} for delivery by 08:00`], [2, 'Brand value, quiet in residential streets'], [3, `Check avoided morning labour and night receiving costs; benchmark ${val(off)} off-hours`], [1, 'Bakes daily, no stock']]],
+    ['Fruit & veg wholesaler', 'shipper · pays', [[2, 'Kitchens need goods before prep'], [1, 'Check the wholesaler’s procurement budget'], [2, `Early drops; refrigerated ${val(ref)}`], [2, 'A city cross-dock saves its own depot']]],
     ['Restaurants', 'receiver · benefits', [[2, 'Before 10:00, staff is cooking afterwards'], [1, 'Menu marketing at best'], [0, 'Closed'], [3, 'No storage space: daily fresh drops']]],
-    ['Grocery retailers', 'shipper and receiver · pays', [[2, 'Shelves filled before opening'], [3, 'Public net-zero targets; Coop already pays for rail'], [3, 'Night ban is the bottleneck; a hub supplied at night is worth money'], [2, 'Smaller back rooms mean more sales floor']]],
+    ['Grocery retailers', 'shipper and receiver · pays', [[2, 'Shelves filled before opening'], [3, 'Test for a priced zero-emission clause in the procurement tender'], [3, 'Night ban is the bottleneck; a hub supplied at night is worth money'], [2, 'Smaller back rooms mean more sales floor']]],
     ['City of Zürich', 'public beneficiary · may co-fund', [[0, '–'], [3, 'Air and climate goals'], [2, 'Only if quiet: e-vans, roll containers on rubber'], [1, 'Frees kerb space, not paid per pallet']]],
   ];
   const t = html('table', { class: 'tbl wtp' }, html('div', { class: 'hscroll' }, host));
@@ -288,7 +288,7 @@ async function wtp(card) {
   }
   const n = html('p', { class: 'note' }, host);
   n.appendChild(originTag('assumption', 'hypotheses, not interviews'));
-  html('span', { html: ' ●●● high · ●● medium · ● low · ○ none. Every cell is our hypothesis to test in the pilot. The CHF anchors are Swiss Post Cargo list prices from the data pack: what a shipper pays today for the same promise on the road. A hub chain that delivers by 08:00 as standard can price against them.' }, n);
+  html('span', { html: ' ●●● high · ●● medium · ● low · ○ none. The ratings are interview hypotheses. Swiss Post’s published transport terms price a two-hour window at CHF 50 per consignment. At 16 pallets per consignment this is CHF 3.13 per pallet. The CHF 80 by-08:00 tariff would be CHF 5 per pallet. Use one comparable service and the actual consignment size. Verify the payer’s existing invoice, shipment size and acceptance of the proposed fee. For night deliveries deduct receiving costs. For storage count only space the receiver can actually release and savings the payer can capture. For zero-emission delivery check the tender and the actual last-mile vehicle. <a href="https://www.post.ch/-/media/post/gk/dokumente/konditionen-transportlogistik.pdf?la=de">Swiss Post Cargo terms (July 2026), §3</a>.' }, n);
 }
 
 // ---------------------------------------------------------------- extra revenue + public benefit

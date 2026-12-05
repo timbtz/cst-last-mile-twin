@@ -1,0 +1,16 @@
+[out:json][timeout:60];
+(
+ nwr["name"~"Coop"]["building"](47.375,8.12,47.40,8.16);
+ nwr["operator"~"Coop"](47.375,8.12,47.40,8.16);
+ nwr["name"~"Coop|Verteilzentrale"](47.325,7.84,47.35,7.89);
+ nwr["operator"~"Coop"](47.325,7.84,47.35,7.89);
+ nwr["name"~"^Bell"](47.27,7.69,47.31,7.75);
+ nwr["operator"~"^Bell"](47.27,7.69,47.31,7.75);
+ nwr["name"~"Swissmill"](47.37,8.51,47.40,8.54);
+ nwr["name"~"Emmi|Mittelland Molkerei"](47.36,8.06,47.40,8.11);
+ nwr["name"~"Hardfeld"](47.37,8.48,47.40,8.53);
+ nwr["name"~"Coop|Halba|Sunray"]["landuse"](47.50,7.66,47.54,7.72);
+ nwr["name"~"Coop|Halba|Sunray"]["building"](47.50,7.66,47.54,7.72);
+ nwr["name"~"Galexis"](47.25,7.67,47.30,7.73);
+);
+out center tags;

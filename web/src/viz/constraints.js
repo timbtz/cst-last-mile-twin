@@ -99,7 +99,7 @@ export async function initVehicleMatrix(root) {
         if (c.modelled === 'not_yet' && c.status !== 'exempt') html('span', { class: 'vm__flag', text: ' not modelled yet' }, td);
       }
     }
-    html('p', { class: 'note', text: '● applies · ○ exempt · ◐ conditional (e.g. fresh food is exempt from the night ban; chilled goods need a refrigerated body).' }, host);
+    html('p', { class: 'note', text: '● applies · ○ exempt · ◐ conditional (e.g. dedicated loads of qualifying fresh food may travel at night; chilled goods need a refrigerated body).' }, host);
     tag.textContent = `${kg} kg/EUP`;
   }
   load();

@@ -236,6 +236,8 @@ def evaluate(I: Inputs, overrides: dict[str, float] | None = None, choices: dict
     # pallets reach the distribution hub after loading, funicular transit, container unload and cross-dock
     arrive_hub = ready + (h_step + t_f + h_step + h_step) / 60 + P.get("funicular.outage_h", 0.0)
     lm_start = max(P["route.lastmile_start_h"], arrive_hub)
+    if I.vehicles[ch["lastmile_vehicle"]]["heavy_vehicle"] and P["road.night_ban_applies"]:
+        lm_start = max(lm_start, I.ban_end_h)
     stem_km = P["geo.hub_to_area_km"]
     lm_motor = I.vehicles[ch["lastmile_vehicle"]]["vehicle_class"] != "cargobike"
     stem_min = 60 * stem_km / (P["route.speed_city_kmh"] if lm_motor else P["route.speed_bike_kmh"])

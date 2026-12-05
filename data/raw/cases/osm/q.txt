@@ -1,0 +1,1 @@
+[out:json][timeout:90];(nwr["brand"~"^Coop",i](47.32022,8.44802,47.43467,8.62545);nwr["name"~"^Coop",i]["shop"](47.32022,8.44802,47.43467,8.62545););out center tags;

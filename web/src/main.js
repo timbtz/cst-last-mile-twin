@@ -14,6 +14,7 @@ import { initCase } from './viz/case.js';
 import { initDerive } from './viz/derive.js';
 import { initQuestions } from './viz/questions.js';
 import { initOperations } from './viz/operations.js';
+import { initPitch, pitchBundling } from './viz/pitch.js';
 import { initPilot } from './viz/pilot.js';
 import { initClock } from './viz/clock.js';
 import { initConstraints, initVehicleMatrix } from './viz/constraints.js';
@@ -58,7 +59,7 @@ function initNav() {
     let active = -1;
     sections.forEach((s, i) => { if (s && s.getBoundingClientRect().top < y) active = i; });
     links.forEach((a, i) => a.classList.toggle('is-active', i === active));
-    if (active >= 0) links[active].scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+
   };
   window.addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
   onScroll();
@@ -118,6 +119,9 @@ async function boot() {
   net?.addEventListener('toggle', () => { if (net.open) initHero(net).catch(err => fail('#network', err)); }, { once: true });
   lazy('#system', initSystem);
   lazy('#configurator', initConfigurator);
+  if (new URLSearchParams(location.search).has('c') && !location.hash) {
+    $('#configurator').scrollIntoView({ behavior: 'instant' });
+  }
   lazy('#givens', initGivens);
   lazy('#case', initCase);
   lazy('#constraints', initClock);
@@ -129,7 +133,9 @@ async function boot() {
   lazy('#routing', initRouting);
   lazy('#questions', initQuestions);
   lazy('#operations', initOperations);
-  lazy('#pilot', initPilot);
+  initPitch();
+  initPilot($('#pilot'));
+  lazy('#pitch-bundle', pitchBundling);
   lazy('#verdict', initVerdict);
 }
 

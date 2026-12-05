@@ -51,10 +51,10 @@ PARAMETERS = [
     p("road.congestion_time_factor", "Congestion time factor on the line haul", 1.0, "×", "road", 1.0, 2.5,
       "1.0 before 06:00; TomTom Zurich: ×1.3 at 06:00, ×1.7 at 07–09, ×2.0 at 17:00.", origin=R, source_ref="docs/research/zurich-context-and-demand.md#6"),
     p("road.night_ban_applies", "Night driving ban applies to this freight (> 3.5 t, 22:00–05:00)", 0, "on/off", "road", 0, 1,
-      "Off for fresh food: VRV Art. 91a lit. g exempts goods with a use-by period ≤ 30 days (bread, fruit, vegetables). "
+      "Assume qualifying bread and produce under VRV Art. 91a. Excludes deep-frozen, UHT or sterilised food and requires a use-by period ≤ 30 days. "
       "On for pharma and general cargo.", origin=R, source_ref="docs/research/zurich-context-and-demand.md#2"),
     p("city.motor_access_h", "Earliest delivery by motor vehicles in the area", 5.0, "h (clock)", "road", 3.0, 5.5,
-      "Old-town pedestrian zones: delivery 05:00–12:00; Kreis 4 night-driving ban until 05:30. Cargo bikes are exempt.",
+      "Pedestrian-zone motor access is generally 05:00–12:00. Morning routing uses 05:30 for Kreis 4 as a proxy for signed local zones.",
       origin=R, source_ref="docs/research/zurich-context-and-demand.md#2"),
     p("road.linehaul_delay_min", "Construction / incident delay on the line haul", 0, "min", "road", 0, 180,
       "What-if: road works on the A1 section."),

@@ -245,3 +245,7 @@ button.vcard[aria-pressed="true"] { background: var(--accent-soft); border-color
 }
 
 .cfg-check--inline { grid-template-columns: 16px minmax(0, 1fr); border-bottom: 0; padding-top: 0; }
+
+.cfg-detail { margin: 12px 0; border-top: 1px solid var(--line); }
+.cfg-detail > summary { cursor: pointer; font-weight: 600; padding: 12px 0; }
+#cfg-result .cfg-cols { margin-top: 12px; }

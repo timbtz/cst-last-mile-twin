@@ -2,7 +2,7 @@
 
 Units inside PyVRP are integers:
   distance  = metres,  duration = seconds,  time of day = seconds after midnight,
-  load      = [half-pallet slots, kg]  (1 EUP = 2 slots = 2 roll containers),
+  load      = [millionths of a pallet, kg, refrigerated pallet space],
   cost      = micro-CHF (so CHF/km and CHF/h rates keep ~6 significant digits).
 The distance/duration matrix defaults to great-circle distance × circuity at a profile speed;
 `matrix` can be replaced by an OSRM/OpenRouteService matrix with the same shape.
@@ -17,7 +17,7 @@ from pyvrp import Model, PenaltyParams, SolveParams
 from pyvrp.stop import MaxRuntime
 
 MICRO = 1_000_000
-SLOTS_PER_EUP = 2
+SLOTS_PER_EUP = 1_000_000
 CITY_KM = 8.0        # with highway_kmh set, the first/last CITY_KM of a leg run at city speed, the rest at motorway speed
 
 
@@ -52,6 +52,7 @@ class Stop(Place):
     district: str | None = None
     customer_type: str | None = None
     parts: dict[str, float] | None = None   # shipper -> pallets when several shippers share this stop
+    night_exempt: bool = False       # case assumes this load qualifies under VRV Art. 91a
 
 
 @dataclass
@@ -69,7 +70,8 @@ class FleetType:
     co2_kg_per_km: float = 0.0
     reefer: bool = False             # refrigerated body: may carry chilled (2–8 °C) stops
     max_shift_h: float | None = None # one route = one driver shift (e.g. 9 h, GAV); None = whole window
-    highway_kmh: float | None = None # long legs: the part beyond CITY_KM runs at motorway speed (line haul)
+    highway_kmh: float | None = None # long legs: the part beyond CITY_KM runs at motorway speed
+    heavy_vehicle: bool = False
 
 
 @dataclass
@@ -171,12 +173,20 @@ def solve(depot: Place | list[Place], stops: list[Stop], fleet: list[FleetType],
         if pkey(f) not in profiles:
             profiles[pkey(f)] = m.add_profile(name=f"{f.speed_kmh:g}/{f.highway_kmh or '-'} km/h")
     vt_meta: list[tuple[FleetType, int]] = []                      # vehicle type index -> (fleet type, depot index)
+    # A depot solve may mix its orders on any tour. Claim an exemption only
+    # when every order offered to that solve qualifies. Times are within one day.
+    exempt_pool = all(s.night_exempt for s in stops)
     for di, d in enumerate(ds):
         for f in (fleet_by_depot.get(depots[di].id, []) if fleet_by_depot else fleet):
+            start, end = f.shift
+            if f.heavy_vehicle and not exempt_pool:
+                start, end = max(start, 5.0), min(end, 22.0)
+            if start >= end:
+                continue
             slots = int(round(f.capacity_eup * SLOTS_PER_EUP))
             m.add_vehicle_type(
                 num_available=f.count, capacity=[slots, int(f.payload_kg), slots if f.reefer else 0],
-                start_depot=d, end_depot=d, tw_early=int(f.shift[0] * 3600), tw_late=int(f.shift[1] * 3600),
+                start_depot=d, end_depot=d, tw_early=int(start * 3600), tw_late=int(end * 3600),
                 **({"shift_duration": int(f.max_shift_h * 3600)} if f.max_shift_h else {}),
                 unit_distance_cost=int(round(f.c_km * MICRO / 1000)),          # micro-CHF per metre
                 unit_duration_cost=int(round(f.c_h * MICRO / 3600)),           # micro-CHF per second
@@ -184,8 +194,10 @@ def solve(depot: Place | list[Place], stops: list[Stop], fleet: list[FleetType],
                 name=f"{f.vehicle_id}@{depots[di].id}",
             )
             vt_meta.append((f, di))
+    if not vt_meta:
+        return RoutingResult(not any(s.required for s in stops), 0, 0, 0, 0, unserved=[s.id for s in stops])
     for s, eup, service in orders:
-        slots = int(round(eup * SLOTS_PER_EUP))
+        slots = math.ceil(eup * SLOTS_PER_EUP - 1e-9)
         chilled = s.temp_class in CHILLED
         prize = int(round((s.prize_chf or 0) * (eup / s.eup if s.eup else 1) * MICRO))
         m.add_client(stop_locs[s.id], delivery=[slots, int(round(s.kg * eup)), slots if chilled else 0],
@@ -276,7 +288,7 @@ def fleet_from_inputs(I, vehicle_ids: dict[str, int], *, speed_kmh: dict[str, fl
         out.append(FleetType(vehicle_id=key, label=v["label"] + (" (refrigerated)" if reefer else ""), count=count,
                              capacity_eup=v["capacity_eup"], payload_kg=v["payload_t"] * 1000,
                              c_km=v["var_chf_per_km"] * f, c_h=fix * f,
-                             speed_kmh=speeds[v["vehicle_class"]], shift=shift, reefer=reefer, max_shift_h=max_shift_h,
+                             speed_kmh=speeds[v["vehicle_class"]], heavy_vehicle=bool(v["heavy_vehicle"]), shift=shift, reefer=reefer, max_shift_h=max_shift_h,
                              highway_kmh=None if v["vehicle_class"] == "cargobike" else highway_kmh,
                              co2_kg_per_km=I.emission_factors.get(vid) or 0.0))
     return out

@@ -36,7 +36,7 @@ export async function initClock(root) {
     const lmStart = S.lastmile_start_h ?? effective('route.lastmile_start_h') ?? 4;
     const access = S.motor_access_h ?? effective('city.motor_access_h');
     return [
-      { r: 178, a: hhmm(ban.start_time), b: hhmm(ban.end_time), color: 'var(--bad)', label: `Night ban > 3.5 t ${ban.start_time}–${ban.end_time}${S.truck_banned ? '' : ' · fresh food exempt'}` },
+      { r: 178, a: hhmm(ban.start_time), b: hhmm(ban.end_time), color: 'var(--bad)', label: `Night ban > 3.5 t ${ban.start_time}–${ban.end_time}${S.truck_banned ? '' : ' · exemption assumed'}` },
       { r: 156, a: S.truck_depart_h ?? 5, b: deadline, color: 'var(--road)', label: `Truck window ${clock(S.truck_depart_h ?? 5)}–${clock(deadline)}` },
       { r: 134, a: lmStart, b: deadline, color: 'var(--lastmile)', label: `Last mile ≤ 3.5 t ${clock(lmStart)}–${clock(deadline)}` },
       { r: 112, a: 0, b: 23.999, color: 'var(--cst)', label: 'Funicular runs 24 h' },
@@ -79,8 +79,8 @@ export async function initClock(root) {
     const lmStart = S.lastmile_start_h ?? 4;
     const tlh = (state.result?.trace.find(x => x.key === 'road.linehaul_min')?.value ?? 60) / 60;
     const items = [
-      [inBan ? (S.truck_banned ? 'banned' : 'exempt') : 'may drive', inBan ? (S.truck_banned ? 'bad' : 'warn') : 'ok', 'Trucks over 3.5 t', inBan && !S.truck_banned ? 'fresh food is exempt; pharma and other goods are not' : ''],
-      ['may drive', 'ok', 'Vans and cargo bikes up to 3.5 t', ''],
+      [inBan ? (S.truck_banned ? 'banned' : 'exempt') : 'may drive', inBan ? (S.truck_banned ? 'bad' : 'warn') : 'ok', 'Trucks over 3.5 t', inBan && !S.truck_banned ? 'this cost scenario assumes a qualifying load' : ''],
+      ['may drive', 'ok', 'Vans and cargo bikes up to 3.5 t', 'subject to local access rules'],
       ['running', 'ok', 'Freight funicular', '1 container every 2 s per direction'],
       [nightBonus ? '+10 %' : 'none', nightBonus ? 'warn' : '', 'Night-work bonus for drivers', ''],
       lastMile(hh, lmStart, deadline),

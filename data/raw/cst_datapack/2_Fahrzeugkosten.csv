@@ -1,0 +1,20 @@
+Fahrzeugkostensätze für die letzte Meile (exkl. MWST),,,,,,,,,
+"Quelle: CST-Berechnung auf Basis des ASTAG-Kostenmodells, validiert 12/2024. Kosten einer Tour = km × variabler Satz + Stunden × fixer Satz.",,,,,,,,,
+"Der Fixsatz pro Stunde enthält den Chauffeur bereits (Lohn, Ablöser, Sozialleistungen, Spesen). Nicht zusätzlich einrechnen. Ausnahme: Fahrer von E-Cargo-Bikes sind eure Annahme (z.B. Personalkosten pro Stunde aus 8_Personal_Emissionen).",,,,,,,,,
+Fahrzeug,Nutzlast (t),Kaufpreis (CHF),Nutzungsdauer (Jahre),km pro Jahr,Einsatzstunden pro Jahr,Variabel (CHF/km),Fix (CHF/h),Total (CHF/h),Total (CHF/km)
+"Lieferwagen 3,5 t, Diesel",0.85,"82,000",5,"40,000","2,000",0.49,67.51,77.25,3.86
+"Lieferwagen 3,5 t, elektrisch",0.85,"102,000",5,"40,000","2,000",0.48,69.02,78.66,3.93
+"LKW 18 t, Diesel",8.00,"215,000",10,"52,000","2,000",1.36,90.92,126.26,4.86
+"LKW 18 t, elektrisch",6.80,"385,000",10,"52,000","2,000",1.23,97.68,129.70,4.99
+"Sattelzug 40 t, Diesel",26.00,"236,000",10,"78,000","2,000",1.80,93.01,163.15,4.18
+"Sattelzug 40 t, elektrisch",24.00,"456,000",10,"78,000","2,000",1.71,101.62,168.14,4.31
+E-Cargo-Bike,Eure Annahme,,,,,,,,
+"Elektro-LKW: Energieverbrauch konservativ gerechnet (18 t: 150 kWh/100 km, 40 t: 250 kWh/100 km, CHF 0.50/kWh). Praxisdaten zeigen rund 100 bzw. 120 kWh/100 km. Testet tiefere Werte in eurer Sensitivitätsanalyse.",,,,,,,,,
+Tourkostenrechner (Beispiel),,,,,,,,,
+Fahrzeug (aus Tabelle oben),"LKW 18 t, elektrisch",,,,,,,,
+Tourdistanz (km),60,,,,,,,,
+Tourdauer (h),8,,,,,,,,
+Gelieferte Paletten pro Tour,12,,,,,,,,
+Tourkosten (CHF),855.24,,,,,,,,
+Kosten pro Palette (CHF),71.27,,,,,,,,
+"Beispielwerte in Blau: ändert sie, um eigene Touren zu testen.",,,,,,,,,

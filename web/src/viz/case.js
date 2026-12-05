@@ -125,7 +125,7 @@ function renderWhen(host, s, traffic, regs) {
 
   const rows = [];
   rows.push({ label: 'Trucks over 3.5 t', bars: [[0, b1, 'bad', 'night ban'], [b0, 24, 'bad', '']], note: `no driving ${clock(b0)}–${clock(b1)}; fresh food exempt (VRV 91a lit. g)` });
-  rows.push({ label: 'Old town, Kreis 4', bars: [[5, 12, 'ok', 'old-town delivery 05:00–12:00'], [0, 5.5, 'warnline', '']], note: 'Kreis 4: no night driving until 05:30' });
+  rows.push({ label: 'Old town, Kreis 4', bars: [[5, 12, 'ok', 'old-town delivery 05:00–12:00'], [0, 5.5, 'warnline', '']], note: 'Selected Kreis 4 zones until 05:30 (district proxy)' });
   rows.push({ label: 'Quiet hours', bars: [[0, 7, 'quiet', 'quiet unloading'], [22, 24, 'quiet', '']], note: 'city noise rules 22:00–07:00' });
   rows.push({ label: 'Freight funicular', bars: [[0, 24, 'cst-soft', ''], [S.goods_ready_h ?? 2, (S.goods_ready_h ?? 2) + tf / 60, 'cst', `${Math.round(P['geo.funicular_distance_km'])} km · ${duration(tf)}`]], note: 'runs around the clock at 36 km/h' });
   s.shippers.forEach((sh, i) => {
@@ -176,8 +176,8 @@ function renderWhen(host, s, traffic, regs) {
   const notes = html('ul', { class: 'when__notes' }, host);
   const li = (t, origin, label) => { const l = html('li', {}, notes); l.appendChild(originTag(origin, label)); html('span', { html: ` ${t}` }, l); };
   li(`Goods are ready at the consolidation hub at <b>${clock(S.goods_ready_h)}</b>. The funicular needs <b>${duration(tf)}</b> for ${Math.round(P['geo.funicular_distance_km'])} km (36 km/h plus the goods lift), so pallets are in the city hub at <b>${clock(S.hub_arrival_h)}</b> and vans start at <b>${clock(S.lastmile_start_h)}</b>.`, 'live');
-  li(`Night ban for vehicles over 3.5 t ${clock(b0)}–${clock(b1)}. Fresh food is exempt, pharma and dry goods are not: their truck cannot leave before ${clock(b1)}. Vans up to 3.5 t and cargo bikes may drive at night.`, 'cst', ban?.source_ref ? `CST · ${ban.source_ref}` : undefined);
-  li('Old-town pedestrian zones take deliveries 05:00–12:00, Kreis 4 has no night driving until 05:30, and unloading must be quiet until 07:00.', 'research');
+  li(`Night ban for vehicles over 3.5 t ${clock(b0)}–${clock(b1)}. The model assumes eligible fresh bread and produce qualify for an exemption. A general-freight truck can leave from ${clock(b1)}. Vans up to 3.5 t and cargo bikes may drive at night.`, 'cst', ban?.source_ref ? `CST · ${ban.source_ref}` : undefined);
+  li('Old-town pedestrian zones take deliveries 05:00–12:00, some zones in Kreis 4 restrict night driving until 05:30, and unloading must be quiet until 07:00.', 'research');
   li('Delivery windows per shipper are our estimates from opening hours and trade practice; pharmacies get a morning and an afternoon wave.', 'assumption');
   if (traffic) li(`Hour-of-day speeds for routing: ${fmt(Math.max(...traffic.hours.map(h => h.kmh)), 0)} km/h before 06:00, down to ${fmt(Math.min(...traffic.hours.map(h => h.kmh)), 0)} km/h in the evening peak (TomTom Traffic Index 2025). Early windows mean tours run before the jam.`, 'research');
 }

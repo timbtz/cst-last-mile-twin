@@ -57,7 +57,7 @@ export async function initConfigurator(root) {
     sites: new Set(net.depots.map(d => d.id)), custom: [],
     segments: new Set(G.segments.map(s => s.id)), types: new Set(TYPES.map(t => t.id)), carriers: new Set(CARRIERS.map(c => c.id)),
     max_depots: FALLBACK.max_depots, budget_chf: FALLBACK.budget_chf, horizon_years: FALLBACK.horizon_years, price_discount: FALLBACK.price_discount,
-    exact: false, mainhaulOverride: null, baseX: FALLBACK.mainhaul_price_chf_eup,
+    premiums: {}, exact: false, mainhaulOverride: null, baseX: FALLBACK.mainhaul_price_chf_eup,
     // customer selection: filters (district, window, size) and per-customer overrides set by hand
     districts: new Set(DISTRICTS), win: '', eupMin: 0, eupMax: EUP_MAX, excluded: new Set(), required: new Set(), boxMode: false, brush: 'exclude', search: '',
     result: null, resultKey: null, show: 'best', adding: false, running: null, trips: new Map(), three: true,
@@ -70,8 +70,13 @@ export async function initConfigurator(root) {
     max_depots: S.max_depots, budget_chf: S.budget_chf, horizon_years: S.horizon_years, price_discount: S.price_discount, runtime_s: S.defaults?.runtime_s ?? FALLBACK.runtime_s,
     ...(S.exact ? { exact_depots: S.max_depots } : {}),
     ...(S.objective === 'volume' ? { objective: 'volume' } : {}),
+    ...premiumOptions(),
     ...selectionOf(),
   });
+  function premiumOptions() {
+    const entries = Object.entries(S.premiums).filter(([id, rate]) => S.segments.has(id) && rate > 0);
+    return entries.length ? { shipper_premiums: Object.fromEntries(entries) } : {};
+  }
   /** Does the customer pass the segment filters (type, shipper, district)? These go to the API as lists. */
   const inScope = c => (c.segments || [c.segment]).some(id => S.segments.has(id)) && (!c.customer_type || S.types.has(c.customer_type)) && (!c.district || S.districts.has(c.district));
   /** Window and size filters have no API field: customers they remove are sent as exclude_customers. */
@@ -89,12 +94,16 @@ export async function initConfigurator(root) {
   }
   const isDefault = () => !!S.defaults && JSON.stringify(optionsOf()) === S.defaults.key;
   const isCheap = () => S.mainhaulOverride === CHEAP_X;
-  const requestOf = () => ({ ...(isDefault() ? {} : optionsOf()),
-    ...(S.mainhaulOverride != null ? { overrides: { 'mainhaul.price_chf_eup': S.mainhaulOverride } } : {}) });
+  const requestOf = () => {
+    const defaults = S.defaults?.options || {};
+    const req = Object.fromEntries(Object.entries(optionsOf()).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(defaults[k])));
+    if (S.mainhaulOverride != null) req.overrides = { 'mainhaul.price_chf_eup': S.mainhaulOverride };
+    return req;
+  };
   const keyOf = req => JSON.stringify(req);
   const dirty = () => !S.result || keyOf(requestOf()) !== S.resultKey;
   const selected = () => G.customers.filter(c => { const st = stateOf(c); return st === 'in' || st === 'must'; });
-  const valid = () => { const o = optionsOf(); return o.shippers.length && o.carriers.length && (o.customer_types === null || o.customer_types.length) && (o.candidate_ids === null || o.candidate_ids.length) && selected().length > 0; };
+  const valid = () => { const o = optionsOf(); return o.shippers.length && o.carriers.length && (o.customer_types === null || o.customer_types.length) && (o.candidate_ids === null || o.candidate_ids.length) && G.cst_hubs.some(h => h.stage === 'first_section' && S.sites.has(h.id)) && selected().length > 0; };
   const included = c => { const st = stateOf(c); return st === 'in' || st === 'must'; };
 
   function adopt(D) {
@@ -105,10 +114,11 @@ export async function initConfigurator(root) {
     S.types = new Set(p.customer_types || TYPES.map(t => t.id));
     S.carriers = new Set(p.carriers || CARRIERS.map(c => c.id));
     S.sites = new Set(net.depots.map(d => d.id)); S.custom = [];
-    S.exact = false; S.objective = 'profit'; S.mainhaulOverride = null; S.baseX = p.mainhaul_price_chf_eup ?? FALLBACK.mainhaul_price_chf_eup;
+    S.premiums = {}; S.exact = false; S.objective = 'profit'; S.mainhaulOverride = null; S.baseX = p.mainhaul_price_chf_eup ?? FALLBACK.mainhaul_price_chf_eup;
     S.districts = new Set(DISTRICTS); S.win = ''; S.eupMin = 0; S.eupMax = EUP_MAX; S.excluded = new Set(); S.required = new Set();
     S.defaults = { runtime_s: p.runtime_s ?? FALLBACK.runtime_s, key: null };
-    S.defaults.key = JSON.stringify(optionsOf());
+    S.defaults.options = optionsOf();
+    S.defaults.key = JSON.stringify(S.defaults.options);
     S.defaults.sliders = [S.max_depots, S.budget_chf, S.horizon_years, S.price_discount];
   }
 
@@ -289,11 +299,12 @@ export async function initConfigurator(root) {
     const g0 = group('Scenario', 'Both are pre-computed; every other change is solved on demand.');
     const tabs = html('div', { class: 'tabs tabs--sm cfg-scen', role: 'tablist', 'aria-label': 'Main-haul price' }, g0);
     for (const [cheap, label] of [[false, `Base scenario (CST main haul CHF ${S.baseX != null ? fmt(S.baseX, 0) : '…'}/pallet)`], [true, `Cheaper main haul (CHF ${CHEAP_X})`]]) {
-      html('button', { type: 'button', role: 'tab', 'aria-selected': String(isCheap() === cheap), text: label, disabled: !!S.running,
-        onclick: () => { if (isCheap() === cheap) return; S.mainhaulOverride = cheap ? CHEAP_X : null; controls(); optimise(); } }, tabs);
+      html('button', { type: 'button', role: 'tab', 'aria-selected': String(cheap ? isCheap() : S.mainhaulOverride == null), text: label, disabled: !!S.running,
+        onclick: () => { if (cheap ? isCheap() : S.mainhaulOverride == null) return; S.mainhaulOverride = cheap ? CHEAP_X : null; controls(); optimise(); } }, tabs);
     }
 
-    const gs = group('Candidate sites', 'Sites the solver may open. Click them on the map too.');
+    const gs = html('details', { class: 'cfg-detail' }, ctl);
+    html('summary', { text: 'Candidate sites' }, gs);
     for (const d of net.depots) {
       check(gs, S.sites.has(d.id), `<i class="dot" style="background:var(${KIND_TOKEN[d.kind] || '--muted'})"></i> ${esc(short(d.name))}<small>${esc(KIND_LABEL[d.kind] || d.kind)} · ${fmt(d.capacity_eup_day)} pal/day</small>`,
         on => { if (on) S.sites.add(d.id); else S.sites.delete(d.id); changed(false); }, `${money(d.capex_chf)}<small>+ ${money(d.rent_chf_year)}/yr</small>`);
@@ -319,7 +330,7 @@ export async function initConfigurator(root) {
       html('button', { type: 'button', role: 'tab', 'aria-selected': String((S.objective || 'profit') === val), text: label, disabled: !!S.running,
         onclick: () => { S.objective = val; controls(); changed(false); } }, obj);
     }
-    html('p', { class: 'cfg-hint', text: 'Max volume serves every pallet the hubs, fleet and time windows allow and shows the true profit or loss.' }, gp);
+    html('p', { class: 'cfg-hint', text: 'Volume mode ranks feasible plans by pallets delivered, with daily profit as the tie-breaker.' }, gp);
     const ex = html('label', { class: 'cfg-check cfg-check--inline' }, gp);
     const exIn = html('input', { type: 'checkbox', checked: !!S.exact }, ex);
     ex.append(' Open exactly this many (compare 2 or 3 warehouses even if fewer would earn more)');
@@ -327,11 +338,12 @@ export async function initConfigurator(root) {
     {
       const w = html('label', { class: 'cfg-slider' }, gp);
       const cur = () => (S.mainhaulOverride ?? S.baseX ?? FALLBACK.mainhaul_price_chf_eup);
-      const head = html('span', { class: 'cfg-slider__h', html: `<span>CST main-haul price per pallet</span><b class="num">CHF ${fmt(cur(), 0)}</b>` }, w);
+      const head = html('span', { class: 'cfg-slider__h', html: `<span>Assumed CST fee per pallet</span><b class="num">CHF ${fmt(cur(), 0)}</b>` }, w);
       const input = html('input', { class: 'slider', type: 'range', min: 0, max: 60, step: 1, value: cur() }, w);
       input.addEventListener('input', () => { $('b', head).textContent = `CHF ${fmt(Number(input.value), 0)}`; });
       input.addEventListener('change', () => { const v = Number(input.value); S.mainhaulOverride = v === S.baseX ? null : v; controls(); changed(false); });
     }
+    html('p', { class: 'cfg-hint', text: 'The operator pays CST for the underground leg from Härkingen to the Zürich distribution hub. Handling and final delivery are separate costs.' }, gp);
     slider('Upfront investment budget', 'budget_chf', 0, 10000000, 250000, v => money(v));
     slider('Price discount vs today\'s cost', 'price_discount', 0, 0.3, 0.01, v => `${fmt(v * 100, 0)} %`);
     slider('Horizon for NPV', 'horizon_years', 3, 20, 1, v => `${fmt(v)} years`);
@@ -339,15 +351,15 @@ export async function initConfigurator(root) {
 
     const run = html('div', { class: 'cfg-run' }, ctl);
     html('button', { class: 'btn cfg-run__go', type: 'button', text: S.running ? 'Optimising…' : 'Optimise', disabled: !!S.running || !valid(), onclick: optimise }, run);
-    html('button', { class: 'btn btn--ghost btn--sm cfg-run__reset', type: 'button', text: 'Reset to base scenario', disabled: !!S.running || !S.defaults || (isDefault() && !isCheap()),
+    html('button', { class: 'btn btn--ghost btn--sm cfg-run__reset', type: 'button', text: 'Reset to base scenario', disabled: !!S.running || !S.defaults || (isDefault() && S.mainhaulOverride == null),
       onclick: () => { defaultDesign().then(D => { adopt(D); setResult(D); }).catch(() => {}); } }, run);
-    if (!valid()) html('p', { class: 'cfg-hint', text: 'Pick at least one site, one shipper, one customer type, one carrier and one customer.' }, run);
+    if (!valid()) html('p', { class: 'cfg-hint', text: 'Pick a first-section CST hub, one shipper, one customer type, one carrier and one customer.' }, run);
   }
 
   function changed(rebuild = true) {
     if (rebuild) controls(); else {
       const go = $('.cfg-run__go', ctl); if (go) go.disabled = !!S.running || !valid();
-      const reset = $('.cfg-run__reset', ctl); if (reset) reset.disabled = !!S.running || !S.defaults || (isDefault() && !isCheap());
+      const reset = $('.cfg-run__reset', ctl); if (reset) reset.disabled = !!S.running || !S.defaults || (isDefault() && S.mainhaulOverride == null);
     }
     status(); drawMap(); partners(); customersPanel(); writeUrl();
   }
@@ -368,13 +380,14 @@ export async function initConfigurator(root) {
     if (!S.result) return;
     if (dirty()) {
       const el = html('div', { class: 'cfg-status cfg-status--stale' }, statusEl);
-      html('span', { html: '<b>Options changed.</b> The numbers below belong to the previous configuration.' }, el);
+      html('b', { text: 'Pending choices' }, el);
+      html('span', { text: `${S.objective === 'volume' ? 'Volume' : 'Profit'} · ${S.exact ? 'exactly' : 'up to'} ${S.max_depots} sites · ${money(S.budget_chf)} · CHF ${fmt(S.mainhaulOverride ?? S.baseX)}/pallet · ${selected().length} selected stops. Results below are from the previous run.` }, el);
       html('button', { class: 'btn btn--sm', type: 'button', text: 'Optimise', disabled: !valid(), onclick: optimise }, el);
     } else {
       const el = html('div', { class: 'cfg-status' }, statusEl);
       const x = S.result.params?.mainhaul_price_chf_eup;
       html('b', { text: S.resultScenario === 'base' ? `Base scenario (CST main haul CHF ${fmt(x, 0)}/pallet)` : S.resultScenario === 'cheap' ? `Cheaper main haul (CHF ${fmt(x, 0)}/pallet)` : `Your configuration (main haul CHF ${fmt(x, 0)}/pallet)` }, el);
-      el.appendChild(originTag('live', !S.result.cached ? 'solved now' : S.resultScenario === 'custom' ? 'cached result' : 'pre-computed optimum'));
+      el.appendChild(originTag('live', !S.result.cached ? 'solved now' : S.resultScenario === 'custom' ? 'cached result' : 'pre-computed plan'));
       html('span', { class: 'muted', text: 'Map shows' }, el);
       const tabs = html('span', { class: 'tabs tabs--sm', role: 'tablist' }, el);
       for (const [k, label] of [['best', 'Optimised plan'], ['baseline', S.result.baseline?.label || 'Baseline'], ['inputs', 'Options']]) {
@@ -510,12 +523,12 @@ export async function initConfigurator(root) {
           || (mode === 'dropped' && st !== 'excluded' && plan && (dropped.has(c.id) || !plan.assignment?.[c.id]));
       });
       const tb = html('table', { class: 'pp-table cfg-table' }, listEl);
-      html('tr', { html: `<th>Customer</th><th>District</th><th>Pallets</th><th>Window</th>${plan ? '<th>Result</th>' : ''}<th>Selection</th>` }, tb);
+      html('tr', { html: `<th>Customer</th><th>District</th><th>Pallets</th><th>Window</th>${plan ? '<th>Result</th><th>Allocated profit/day</th>' : ''}<th>Selection</th>` }, tb);
       for (const c of rows.slice(0, 60)) {
         const st = stateOf(c), served = plan ? !!plan.assignment?.[c.id] && !dropped.has(c.id) : null;
         const tr = html('tr', { class: st === 'excluded' ? 'is-off' : '', html: `<td><i class="dot" style="background:var(${typeVar(c.customer_type)})"></i> ${esc(c.name || 'Customer')}<small>${esc(segShort(net.segById.get(c.segment) || { label: c.segment }))}</small></td>
           <td class="n">${esc(kreis(c.district))}</td><td class="n">${fmt(c.eup, 2)}</td><td class="n">${window2(c.window)}</td>
-          ${plan ? `<td class="n">${st === 'excluded' ? '<span class="muted">excluded by you</span>' : served ? `${fmt(plan.delivered_eup_by_stop?.[c.id] ?? c.eup, 2)} delivered` : '<span style="color:var(--warn)">unserved</span>'}</td>` : ''}` }, tb);
+          ${plan ? `<td class="n">${st === 'excluded' ? '<span class="muted">excluded by you</span>' : served ? `${fmt(plan.delivered_eup_by_stop?.[c.id] ?? c.eup, 2)} delivered` : '<span style="color:var(--warn)">unserved</span>'}</td><td class="n">${chf(S.result.ranking?.served_stops?.[c.id]?.contribution ?? 0)}</td>` : ''}` }, tb);
         html('button', { class: `cfg-state cfg-state--${st}`, type: 'button', text: LABEL[st], title: 'Click to cycle: included → must serve → excluded', disabled: !!S.running,
           onclick: () => { cycle(c); changed(false); } }, html('td', { class: 'n' }, tr));
       }
@@ -539,7 +552,8 @@ export async function initConfigurator(root) {
     if (S.eupMin > 0 || S.eupMax < EUP_MAX) o.z = [S.eupMin, S.eupMax];
     if (S.excluded.size) o.x = [...S.excluded].map(id => idx.get(id)).filter(i => i != null);
     if (S.required.size) o.r = [...S.required].map(id => idx.get(id)).filter(i => i != null);
-    if (S.mainhaulOverride != null) o.x = S.mainhaulOverride;
+    if (S.mainhaulOverride != null) o.m = S.mainhaulOverride;
+    if (Object.keys(S.premiums).length) o.f = S.premiums;
     if (S.exact) o.e = 1;
     if (S.objective === 'volume') o.v = 1;
     const p = [S.max_depots, S.budget_chf, S.horizon_years, S.price_discount];
@@ -560,9 +574,10 @@ export async function initConfigurator(root) {
       if (Array.isArray(o.u)) S.custom = o.u.map(([lat, lon], i) => ({ id: `custom:${Number(lat).toFixed(5)},${Number(lon).toFixed(5)}`, name: `Your site ${i + 1}`, kind: 'custom', lat: Number(lat), lon: Number(lon) }));
       if (typeof o.w === 'string' && WINDOWS.includes(o.w)) S.win = o.w;
       if (Array.isArray(o.z)) { S.eupMin = Number(o.z[0]) || 0; S.eupMax = Number(o.z[1]) || EUP_MAX; }
-      for (const i of o.x || []) if (G.customers[i]) S.excluded.add(G.customers[i].id);
+      for (const i of Array.isArray(o.x) ? o.x : []) if (G.customers[i]) S.excluded.add(G.customers[i].id);
       for (const i of o.r || []) if (G.customers[i]) S.required.add(G.customers[i].id);
-      S.mainhaulOverride = o.x != null ? Number(o.x) : (o.c ? CHEAP_X : null);
+      S.mainhaulOverride = o.m ?? (typeof o.x === 'number' ? o.x : (o.c ? CHEAP_X : null));
+      S.premiums = Object.fromEntries(Object.entries(o.f || {}).filter(([id, rate]) => G.segments.some(s => s.id === id) && Number.isFinite(rate) && rate > 0));
       S.exact = !!o.e;
       S.objective = o.v ? 'volume' : 'profit';
       if (Array.isArray(o.p) && o.p.length === 4) [S.max_depots, S.budget_chf, S.horizon_years, S.price_discount] = o.p.map(Number);
@@ -588,8 +603,8 @@ export async function initConfigurator(root) {
       input.checked = set.has(id);
       input.addEventListener('change', () => toggle(set, id)(input.checked));
     };
-    const demandRows = (tb, items, ranked, set, dot) => {
-      html('tr', { html: '<th></th><th>#</th><th>Partner</th><th>Served</th><th>Pallets</th><th>Contribution/day</th><th>Margin</th>' }, tb);
+    const demandRows = (tb, items, ranked, set, dot, payer = false) => {
+      html('tr', { html: `<th></th><th>#</th><th>Partner</th><th>Served</th><th>Pallets</th><th>Contribution/day</th><th>Margin</th>${payer ? '<th>Assumed premium<br>CHF/pallet</th>' : ''}` }, tb);
       const byId = new Map((ranked || []).map(r => [r.id, r]));
       const order = [...items].sort((a, b) => (byId.get(a.id)?.rank ?? 99) - (byId.get(b.id)?.rank ?? 99));
       let dropped = 0;
@@ -601,15 +616,25 @@ export async function initConfigurator(root) {
         tr.insertAdjacentHTML('beforeend', `<td class="n">${r ? r.rank : '–'}</td><td><i class="dot" style="background:${dot(it)}"></i> ${esc(it.label.split('→')[0].trim())}${isDropped ? ' <span class="tag tag--plain cfg-dropped">dropped</span>' : ''}</td>
           <td class="n">${r ? `${fmt(r.customers_served)} / ${fmt(r.customers_total)}` : `– / ${fmt(it.customers)}`}</td><td class="n">${r ? fmt(r.eup, 0) : fmt(it.eup_per_day, 0)}</td>
           <td class="n">${r && r.customers_served ? chf(r.contribution, 0) : '–'}</td><td class="n">${r?.margin_pct != null ? `${fmt(r.margin_pct, 0)} %` : '–'}</td>`);
+        if (payer) {
+          const input = html('input', { type: 'number', min: 0, step: 'any', value: S.premiums[it.id] || 0,
+            style: 'width:5em', disabled: !!S.running || !set.has(it.id), 'aria-label': `Assumed premium per pallet for ${it.label}` }, html('td', {}, tr));
+          input.addEventListener('change', () => {
+            if (!input.reportValidity()) { input.value = S.premiums[it.id] || 0; return; }
+            if (input.valueAsNumber > 0) S.premiums[it.id] = input.valueAsNumber;
+            else delete S.premiums[it.id];
+            changed(false);
+          });
+        }
       }
       return dropped;
     };
-    const x = S.result?.params?.mainhaul_price_chf_eup;
-    const why = n => (n ? `${fmt(n)} dropped by the optimiser: at a main haul of CHF ${fmt(x, 0)} per pallet their contribution would be ≤ 0, so serving them lowers profit.` : '');
+    const why = n => (n ? `${fmt(n)} received no deliveries in this plan.` : '');
 
-    const t1 = panel('Versender (shippers)', 'Who sends goods through the hub. Contribution = revenue − cost the solver attributes to their customers.');
-    const d1 = demandRows(t1, G.segments, R?.shippers, S.segments, it => `var(${net.segVar(it.id)})`);
-    if (d1) html('p', { class: 'cfg-why', text: why(d1) }, t1.parentNode);
+    const t1 = panel('Versender (shippers)', 'Test the extra CHF a shipper might pay per delivered pallet. The base case assumes zero. Enter one blended fee covering every delivered pallet for that payer, then optimise. A conditional fee needs a matching service guarantee.');
+    const d1 = demandRows(t1, G.segments, R?.shippers, S.segments, it => `var(${net.segVar(it.id)})`, true);
+    if (d1) html('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: 'Why these shippers were dropped',
+      onclick: () => { const audit = document.getElementById('cfg-shipper-decisions'); if (audit) { audit.open = true; audit.scrollIntoView({ block: 'center' }); } } }, t1.parentNode);
 
     const t2 = panel('Customers (types)', 'Which kinds of receivers to deliver to.');
     const d2 = demandRows(t2, TYPES, R?.customer_types, S.types, it => `var(${typeVar(it.id)})`);
@@ -625,10 +650,10 @@ export async function initConfigurator(root) {
       const tr = html('tr', { class: !S.carriers.has(c.id) ? 'is-off' : idle ? 'is-dropped' : '', title: c.note || '' }, t3);
       box(html('td', {}, tr), S.carriers, c.id, c.label);
       tr.insertAdjacentHTML('beforeend', `<td class="n">${r?.routes ? r.rank : '–'}</td><td><i style="background:var(${carrierVar(c.id)})" class="cfg-line"></i> ${esc(c.label)}${idle ? ' <span class="tag tag--plain cfg-dropped">not used</span>' : ''}
-          <small>${esc(c.kind)} · ${Object.values(c.fleet || {}).reduce((a, b) => a + b, 0)} vehicles · +${fmt((c.markup || 0) * 100, 0)} % markup</small></td>
+          <small>${esc(c.kind)} · ${Object.values(c.fleet || {}).reduce((a, b) => a + b, 0 )} vehicles per depot · +${fmt((c.markup || 0) * 100, 0)} % markup</small></td>
           <td class="n">${r?.routes ? fmt(r.routes) : '–'}</td><td class="n">${r?.routes ? fmt(r.eup, 0) : '–'}</td><td class="n">${r?.cost_per_eup != null && r.routes ? fmt(r.cost_per_eup, 0) : '–'}</td><td class="n">${r?.co2_per_eup != null && r.routes ? fmt(r.co2_per_eup, 2) : '–'}</td>`);
     }
-    if (unused) html('p', { class: 'cfg-why', text: `${fmt(unused)} carrier${unused === 1 ? '' : 's'} offered but not used: the solver found cheaper vehicles for every tour.` }, t3.parentNode);
+    if (unused) html('p', { class: 'cfg-why', text: `${fmt(unused)} carrier${unused === 1 ? '' : 's'} offered but not used: their vehicles appear on no scheduled tour.` }, t3.parentNode);
     if (R?.method) html('p', { class: 'small muted cfg-method', text: `Method: ${R.method}` }, partnersEl);
   }
 
@@ -636,21 +661,62 @@ export async function initConfigurator(root) {
   function results() {
     clear(resultEl);
     const D = S.result, best = D.best, base = D.baseline, total = best.served + (best.unserved?.length || 0);
-    const kp = html('dl', { class: 'cfg-kpis' }, resultEl);
+    const p = D.params, dem = D.demand;
+    const volume = p.objective === 'volume';
+    html('h3', { text: 'Selected plan' }, resultEl);
+    html('p', { class: 'panel__sub', text: `${volume ? 'Volume' : 'Profit'} objective · ${p.exact_depots ? 'exactly' : 'up to'} ${p.exact_depots || p.max_depots} sites · ${money(p.budget_chf)} budget · ${chf(p.mainhaul_price_chf_eup)} main haul per pallet · ${fmt(p.price_discount * 100)}% discount · ${p.horizon_years} years` }, resultEl);
+    let kp = html('dl', { class: 'cfg-kpis' }, resultEl);
     const k = (label, value, sub = '', key = false) => html('div', { class: key ? 'is-key' : '', html: `<dt>${label}</dt><dd class="num">${value}</dd><small>${sub}</small>` }, kp);
     k('Warehouses to open', fmt(best.depots.length), esc(best.depots.map(d => short(d.name)).join(', ')), true);
-    k('Stops with deliveries', `${fmt(best.served)} / ${fmt(total)}`, `${fmt(best.eup_per_day, 0)} pallets delivered per day`);
-    for (const d of best.depots.filter(d => d.capacity_eup_day != null)) {
-      k(esc(short(d.name)), `${fmt(d.throughput_eup, 0)} / ${fmt(d.capacity_eup_day, 0)}`, 'daily throughput / capacity');
+    k('Stops with deliveries', `${fmt(best.served)} / ${fmt(total)}`, 'any delivery in a customer time window');
+    if (dem) k('Pallets delivered / offered', `${fmt(best.eup_per_day, 0)} / ${fmt(dem.offered_eup, 0)}`, `${fmt(100 * best.eup_per_day / dem.offered_eup, 1)}% of daily demand`);
+    k('Daily profit', chf(best.profit_day, 0), `${fmt(best.routes.length)} driver shifts · ${fmt(best.distance_km, 0)} km`);
+    if (dem && volume) html('p', { class: 'note', text: `Volume mode offered every selected pallet to the routing solver. ${fmt(dem.eligible_unrouted_eup, 1)} pallets remain undelivered.` }, resultEl);
+    if (dem && !volume) html('p', { class: 'note', text: `${fmt(dem.screened_eup, 1)} pallets screened out before routing because their price did not cover ${chf(dem.handling_and_mainhaul_per_eup)} per pallet in handling and main haul. A further ${fmt(dem.eligible_unrouted_eup, 1)} eligible pallets were left off the selected tours.` }, resultEl);
+    for (const d of best.depots) {
+      html('p', { class: 'small', text: `${short(d.name)} handled ${fmt(d.throughput_eup ?? d.eup, 1)} of ${fmt(d.capacity_eup_day, 0)} pallets/day of modeled capacity.` }, resultEl);
     }
-    k('Revenue per day', chf(best.revenue_day, 0), `${fmt(best.routes.length)} tours · ${fmt(best.distance_km, 0)} km`);
-    k('Profit per day', `<span style="color:var(${best.profit_day >= 0 ? '--good' : '--bad'})">${chf(best.profit_day, 0)}</span>`, `${money(best.profit_year)} a year`);
+    const additions = (D.iterations || []).at(-1)?.tried.filter(t => t.feasible && t.depots.length === best.depots.length + 1) || [];
+    if (additions.length && !volume) {
+      const next = additions.reduce((a, b) => a.profit_day > b.profit_day ? a : b);
+      const extra = D.candidates.find(c => next.depots.includes(c.id) && !best.depots.some(d => d.id === c.id));
+      if (extra) html('p', { class: 'small', text: `The best tested addition, ${short(extra.name)}, earned ${chf(next.profit_day, 0)}/day, ${chf(best.profit_day - next.profit_day, 0)} below the selected plan.` }, resultEl);
+    }
+    const payers = new Map(D.ranking.shippers.map(r => [r.id, r]));
+    const omitted = D.segments.filter(s => s.eup_per_day > 0 && payers.get(s.id)?.eup === 0);
+    if (omitted.length) {
+      const audit = html('details', { id: 'cfg-shipper-decisions', class: 'cfg-detail' }, resultEl);
+      html('summary', { text: `Why ${omitted.length} selected shippers received no deliveries` }, audit);
+      const table = html('table', { class: 'pp-table cfg-table' }, html('div', { class: 'hscroll' }, audit));
+      html('tr', { html: '<th>Shipper</th><th>Offered pallets/day</th><th>Offer CHF/pallet</th><th>Decision in this run</th>' }, table);
+      for (const s of omitted) {
+        const left = s.price_per_eup - dem.handling_and_mainhaul_per_eup;
+        const reasons = [];
+        if (s.screened_eup > 0) reasons.push(`${fmt(s.screened_eup, 2)} pallets failed the stop-level price test before routing. Handling and main haul cost ${chf(dem.handling_and_mainhaul_per_eup)} per pallet.`);
+        if (s.unrouted_eup > 1e-8) {
+          reasons.push(`${fmt(s.unrouted_eup, 2)} pallets entered the route search. The selected tours served none.`);
+          if (!volume && s.intact_service_chf_day != null) {
+            reasons.push(`All intact drops would leave ${chf(left * s.eup_per_day)} per day for delivery. On-site service alone would cost at least ${chf(s.intact_service_chf_day)} before driving.`);
+          }
+        }
+        html('tr', { html: `<td>${esc(segShort(s))}</td><td class="n">${fmt(s.eup_per_day, 2)}</td><td class="n">${fmt(s.price_per_eup, 2)}</td><td>${esc(reasons.join(' '))}</td>` }, table);
+      }
+    }
+    const details = html('details', { class: 'cfg-detail' }, resultEl);
+    html('summary', { text: 'Financial metrics and depot comparisons' }, details);
+    kp = html('dl', { class: 'cfg-kpis' }, details);
+    k('Revenue per day', chf(best.revenue_day, 0));
+    k('Break-even main haul', chf(best.mainhaul_breakeven_per_eup), 'per delivered pallet at the quoted shipper prices');
+    html('p', { class: 'small muted', text: `${D.shippers.length} shippers · ${p.carriers?.length || 0} carriers · ${p.candidates} candidate sites · ${p.require_customers} must-serve selections. Tours enforce stop windows, payload, refrigeration and a nine-hour shift. Volume and fit-out capacity are scenario assumptions. Every design requires a first-section hub. The search tests one additional site at a time.` }, details);
+    if (D.shippers.some(id => id.startsWith('retail_zurich:'))) {
+      html('p', { class: 'small muted', text: 'Retail assumption for this configurator: deliveries 04:00–07:00 with 30 minutes per stop, subject to local access times. The direct-road price benchmark uses the original case window of 05:00–10:00 and 10–20 minutes per stop.' }, details);
+    }
     k('Investment', money(best.capex_chf), `budget ${money(D.params?.budget_chf)}`);
-    k('Payback', best.payback_years != null ? `${fmt(best.payback_years, 1)} years` : 'none', best.payback_years != null ? 'investment ÷ annual profit' : 'the plan loses money at these inputs');
+    k('Payback', best.payback_years != null ? `${fmt(best.payback_years, 1)} years` : 'none', best.payback_years != null ? 'investment ÷ annual operating cash flow' : 'the plan loses money at these inputs');
     k(`NPV over ${fmt(D.params?.horizon_years)} years`, money(best.npv_chf), '');
     if (base) { const d = best.profit_year - base.profit_year; k('Against the baseline', `${d >= 0 ? '+' : '−'}${money(Math.abs(d))}`, `profit a year vs ${esc(base.label)}`); }
 
-    const grid = html('div', { class: 'cfg-cols' }, resultEl);
+    const grid = html('div', { class: 'cfg-cols' }, details);
     const pl = html('div', { class: 'panel cfg-pl' }, grid);
     html('div', { class: 'panel__head', html: '<h3>Profit and loss per day</h3>' }, pl).appendChild(originTag('live', 'objective terms'));
     const terms = G.objective?.terms || [], max = Math.max(1, ...terms.map(t => Math.abs(termValue(best, t.key) || 0)));
@@ -668,16 +734,16 @@ export async function initConfigurator(root) {
     html('div', { class: 'panel__head', html: '<h3>What the solver tried</h3>' }, log).appendChild(originTag('live', 'PyVRP per row'));
     const its = D.iterations || [], bestKey = best.depots.map(d => d.id).sort().join('|');
     const name = id => short(net.nodeById.get(id)?.name || S.custom.find(c => c.id === id)?.name || id);
-    html('p', { class: 'panel__sub', text: `${fmt(its.reduce((s, it) => s + it.tried.length, 0))} configurations in ${fmt(its.length)} round${its.length === 1 ? '' : 's'}. Each round adds the one warehouse that raises profit most; the search stops when no addition helps.` }, log);
+    html('p', { class: 'panel__sub', text: `${fmt(its.reduce((s, it) => s + it.tried.length, 0))} configurations in ${fmt(its.length)} round${its.length === 1 ? '' : 's'}. The search starts with one first-section hub and tests affordable additions. Feasible plans are ranked by ${volume ? 'pallets, then profit' : 'daily profit'}. Each depot has its own modeled carrier fleet.` }, log);
     const wrap = html('div', { class: 'cfg-log__scroll' }, log);
     const lt = html('table', { class: 'pp-table cfg-table' }, wrap);
-    html('tr', { html: '<th>Round</th><th>Warehouses</th><th>Profit/day</th><th></th>' }, lt);
+    html('tr', { html: '<th>Round</th><th>Warehouses</th><th>Pallets/day</th><th>Profit/day</th><th></th>' }, lt);
     for (const it of its) {
       const chosenKey = [...it.chosen].sort().join('|');
-      for (const t of [...it.tried].sort((a, b) => b.profit_day - a.profit_day)) {
+      for (const t of [...it.tried].sort((a, b) => Number(b.feasible) - Number(a.feasible) || (volume && b.eup_per_day - a.eup_per_day) || b.profit_day - a.profit_day)) {
         const kk = [...t.depots].sort().join('|');
         html('tr', { class: kk === bestKey ? 'is-best' : kk === chosenKey ? 'is-chosen' : '', html: `<td class="n">${it.step}</td><td>${t.depots.map(id => esc(name(id))).join(' + ')}</td>
-          <td class="n">${t.feasible === false ? '–' : chf(t.profit_day, 0)}</td><td>${t.feasible === false ? '<span class="muted small">infeasible</span>' : kk === bestKey ? '<span class="tag tag--live tag--plain">chosen</span>' : kk === chosenKey ? '<span class="tag tag--plain">kept for next round</span>' : ''}</td>` }, lt);
+          <td class="n">${t.feasible && t.eup_per_day != null ? fmt(t.eup_per_day, 1) : '–'}</td><td class="n">${t.feasible === false ? '–' : chf(t.profit_day, 0)}</td><td>${t.feasible === false ? '<span class="muted small">infeasible</span>' : kk === bestKey ? '<span class="tag tag--live tag--plain">chosen</span>' : kk === chosenKey ? '<span class="tag tag--plain">kept for next round</span>' : ''}</td>` }, lt);
       }
     }
   }
@@ -716,14 +782,16 @@ export async function initConfigurator(root) {
     html('p', { class: 'small muted', text: `Delivery windows served: ${wins.join(', ')}. ${o.shifts || ''}` }, c2);
 
     // 3 revenue hypotheses
-    const r = dv.revenue, c3 = card(3, 'Revenue hypotheses', [['derived', 'price = today − discount'], ['assumption']]);
+    const r = dv.revenue, c3 = card(3, 'Revenue hypotheses', [['derived', 'road benchmark less discount + premium'], ['assumption']]);
     const wt = html('table', { class: 'pp-table cfg-table' }, c3);
-    html('tr', { html: '<th>Segment</th><th>Today/pallet</th><th>Price/pallet</th><th>Pallets/day</th><th>Revenue/day if all served</th>' }, wt);
+    const payerRows = new Map((D.ranking?.shippers || []).map(x => [x.id, x]));
+    html('tr', { html: '<th>Paying shipper</th><th>Offer CHF/pallet</th><th>Delivered pallets</th><th>Revenue/day</th><th>Allocated cost/day</th><th>Profit/day</th>' }, wt);
     for (const s of (D.segments || G.segments)) {
-      html('tr', { html: `<td><i class="dot" style="background:var(${net.segVar(s.id)})"></i> ${esc(segShort(s))}</td><td class="n">${fmt(s.today_cost_per_eup, 2)}</td>
-        <td class="n">${fmt(s.price_per_eup, 2)}</td><td class="n">${fmt(s.eup_per_day, 0)}</td><td class="n">${chf(s.price_per_eup * s.eup_per_day, 0)}</td>` }, wt);
+      const row = payerRows.get(s.id);
+      html('tr', { html: `<td><i class="dot" style="background:var(${net.segVar(s.id)})"></i> ${esc(segShort(s))}</td><td class="n">${fmt(s.price_per_eup, 2)}</td>
+        <td class="n">${fmt(row?.eup, 2)}</td><td class="n">${chf(row?.revenue, 0)}</td><td class="n">${chf(row?.cost, 0)}</td><td class="n">${chf(row?.contribution, 0)}</td>` }, wt);
     }
-    html('p', { class: 'small', html: `Revenue of the served customers: <b class="num">${chf(r.revenue_day, 0)}</b> a day. Price basis: ${esc(r.price_basis || '')}. Premium services (night, express, chilled) are priced from the data-pack surcharges in <a href="#questions">the willingness-to-pay matrix</a>.` }, c3);
+    html('p', { class: 'small', html: `Revenue of the served customers: <b class="num">${chf(r.revenue_day, 0)}</b> a day. Price basis: ${esc(r.price_basis || '')}. The run includes <b>${chf(r.premium_day ?? 0)}</b> per day in assumed shipper premiums. The <a href="#q-wtp">willingness-to-pay matrix</a> gives the evidence and the hypotheses behind a quote.` }, c3);
     html('p', { class: 'small muted', text: 'Further revenue sources named by the model:' }, c3);
     ul(c3, r.extra_sources);
 
@@ -750,11 +818,11 @@ export async function initConfigurator(root) {
   // ── boot: the base scenario's optimum is what the page shows first ──
   net.set3d(true);
   controls(); drawMap(); partners(); customersPanel();
-  html('div', { class: 'empty', text: 'Loading the pre-computed optimum of the base scenario…' }, resultEl);
+  html('div', { class: 'empty', text: 'Loading the pre-computed plan of the base scenario…' }, resultEl);
   try {
     const D = await defaultDesign();
     adopt(D);
-    if (readUrl() && !(isDefault() && !isCheap())) {
+    if (readUrl() && !(isDefault() && S.mainhaulOverride == null)) {
       // a shared configuration: show its inputs over the base result and solve it
       S.result = D; S.resultKey = keyOf({}); S.resultScenario = 'base'; S.show = 'inputs';
       results(); deliverables();

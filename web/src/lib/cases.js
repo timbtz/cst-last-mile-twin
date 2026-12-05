@@ -23,7 +23,7 @@ export const CASE_INFO = {
     products: 'Medicines, vaccines (2–8 °C), bread and pastry, fruit and vegetables (chilled)',
     today: [
       ['Pharma wholesaler', 'Diesel vans from the wholesaler\'s regional centre, twice a day to every pharmacy.'],
-      ['Bakery chain', 'Own 18 t trucks before shops open; fresh food is exempt from the night ban.'],
+      ['Bakery chain', 'The case assumes its bread qualifies for the food exemption on dedicated pre-opening truck routes.'],
       ['Fruit & veg wholesaler', 'Refrigerated trucks to restaurants in the early morning.'],
     ],
   },

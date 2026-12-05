@@ -1,0 +1,31 @@
+Umschlagkosten und -zeiten nach Umschlagsform,,,,
+"Jeder Umschlag zählt. Verwendet den Satz der Umschlagsform, die ihr anwendet.",,,,
+,,,,
+A) Stückgutumschlag – Vollkosten nach Kostenart,,,,
+Kostenart,Untergrenze (CHF pro EUP),Obergrenze (CHF pro EUP),Gruppe,
+Personal (direkt),1.50,2.50,direkt,
+Fördermittel,0.30,0.80,direkt,
+Energie,0.10,0.30,direkt,
+Verbrauchsmaterial,0.05,0.20,direkt,
+Gebäude / Miete,0.80,2.00,indirekt,
+IT-Systeme,0.50,1.50,indirekt,
+Administration,0.40,1.00,indirekt,
+Sicherheit / Versicherung,0.20,0.50,indirekt,
+Störungsreserve,0.20,0.50,indirekt,
+Summe direkte Kosten,1.95,3.80,,
+Summe indirekte Kosten,2.10,5.50,,
+Vollkosten,4.05,9.30,,
+Vollkosten exkl. Gebäude / Miete,3.25,7.30,,
+Alle Sätze in CHF pro umgeschlagener Europalette (EUP).,,,,
+"Verwendet «exkl. Gebäude / Miete», wenn ihr die Hubfläche bereits im Blatt 3_Hubflaechen rechnet, damit nichts doppelt zählt.",,,,
+,,,,
+B) Sätze nach Umschlagsform,,,,
+Umschlagsform,Kosten (CHF),Einheit,Zeit,Quelle
+Palette ein- oder auslagern (eine Bewegung),7.00,pro EUP und Bewegung,Eure Annahme,"Citytrans GmbH, Preisliste B2B 04/2025 (Marktpreis inkl. Marge)"
+Cross-Dock Palette (unverändert),14.00,pro EUP (ein + aus),Eure Annahme,Abgeleitet: eine Bewegung ein plus eine aus
+Wareneingang,1.50–2.50,pro Position,Eure Annahme,"Fulfillment Service, Oberbipp, Preisliste (Marktpreis inkl. Marge)"
+Kommissionierung,1.50 + 0.50,erster Artikel + jeder weitere Artikel,Eure Annahme,"Fulfillment Service, Oberbipp, Preisliste (Marktpreis inkl. Marge)"
+Entladen des CST-Behälters (1 EUP oder 2 Rollcontainer),Eure Annahme,pro Behälter,Eure Annahme,Nicht verfügbar – Annahme kennzeichnen
+Gekühlter Umschlag,Eure Annahme,pro EUP,Eure Annahme,Nicht verfügbar. Referenz: Kühlfahrzeuge +20 % (Citytrans 04/2025)
+Zeitreferenz: Swiss Post Cargo rechnet 5 Min. pro 1'000 kg für Laden oder Entladen ein (Konditionen 07/2026).,,,,
+"Marktpreise enthalten eine Marge; die Spanne in A) ist eine Vollkostenschätzung. Verwendet eine Basis durchgehend und gebt an, welche.",,,,

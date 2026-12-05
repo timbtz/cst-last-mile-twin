@@ -1,0 +1,21 @@
+Systemspezifikationen CST,,,
+Der Hauptlauf ist ein stetig förderndes Seilbahnsystem (Freight Funicular) zwischen Konsolidierungshub und Distributionshubs. Kostenzahlen werden dafür nicht geliefert.,,,
+,,,
+Parameter,Wert,Einheit,Quelle
+Beladung pro Behälter,1,EUP pro Behälter (oder 2 Rollcontainer),CST
+Takt,2,Sekunden zwischen Behältern,CST
+Förderkapazität pro Richtung,"1,800",Behälter pro Stunde,CST (= 3'600 s / Takt)
+Gesamtkapazität System,"60,000",Behälter pro Tag,CST
+Rollcontainer pro Behälter,2,Rollcontainer (alternativ zu 1 EUP),CST
+Paletten pro Stunde und Richtung,"1,800",EUP pro Stunde,Formel
+"Paletten pro Tag, gesamtes System","60,000",EUP pro Tag,Formel
+Umrechnung EUP ↔ Rollcontainer,2,Rollcontainer pro EUP,CST
+Fördergeschwindigkeit,10,m pro Sekunde,CST
+Fördergeschwindigkeit,36,km pro Stunde,Formel
+Transitzeit pro km,1.7,Minuten pro km,Formel
+Referenzdistanz Konsolidierungshub – Stadt,50,km (ca.),CST-Referenz – eigene Distanz wählen und begründen
+,,,
+Eure eigenen Annahmen (im Modell kennzeichnen):,,,
+"– Distanz zwischen Konsolidierungshub und Stadt / Distributionshub (km), siehe Referenz oben",,,
+– Betriebszeiten der Hubs,,,
+"– Umladezeit zwischen Behälter und Hub (Warenlift, unterirdische Verbindung)",,,

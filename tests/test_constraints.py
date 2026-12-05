@@ -28,7 +28,7 @@ def test_vehicle_matrix_rules():
     rows = {r["id"]: r for r in m["vehicles"]}
     assert rows["truck18_diesel"]["cells"]["night_ban"]["status"] == "conditional"
     assert rows["van35_bev"]["cells"]["night_ban"]["status"] == "exempt"
-    assert rows["cargobike_bev"]["cells"]["city_access"]["status"] == "exempt"
+    assert rows["cargobike_bev"]["cells"]["city_access"]["status"] == "conditional"
     assert "0.5 EUP" in rows["cargobike_bev"]["cells"]["capacity"]["text"]
     assert rows["truck18_bev"]["cells"]["lsva"]["status"] == "exempt"
     for r in m["vehicles"]:

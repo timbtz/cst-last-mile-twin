@@ -26,7 +26,7 @@ const VEHICLES = {
 
 export async function initHeroMap(root) {
   // headline numbers of the cost model (live)
-  const kpi = k => $(`[data-kpi="${k}"]`, root);
+  const kpi = k => $(`[data-kpi="${k}"]`, document);
   subscribe(st => {
     const r = st.result?.results;
     if (!r) return;

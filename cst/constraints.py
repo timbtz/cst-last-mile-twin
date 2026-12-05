@@ -65,9 +65,9 @@ C = [
 
     # ---------------------------------------------------------------- time
     dict(id="night_ban", category="time", title="Night driving ban for vehicles over 3.5 t",
-         statement="Goods vehicles over 3.5 t may not drive 22:00–05:00. Fresh food with a use-by period ≤ 30 days is exempt (VRV Art. 91a lit. g).",
+         statement="Goods vehicles over 3.5 t may not drive 22:00–05:00. VRV Art. 91a covers food with a use-by period of at most 30 days that is neither deep-frozen, UHT nor sterilised.",
          value="22:00–05:00", source=f"data pack 1_Strasse!A31; {Z}", modelled="parameter",
-         how="Switch per freight type: on for pharma and general cargo (truck leaves 05:00), off for fresh food.",
+         how="Weekday routing restricts heavy vehicles to 05:00–22:00 unless all offered loads qualify under the case assumption.",
          refs=["road.night_ban_applies"]),
     dict(id="sunday_ban", category="time", title="Sunday driving ban for vehicles over 3.5 t",
          statement="Goods vehicles over 3.5 t may not drive on Sundays.", value="Sunday", source="data pack 1_Strasse!A31",
@@ -75,7 +75,7 @@ C = [
     dict(id="old_town_access", category="time", title="Old-town pedestrian zones: delivery 05:00–12:00",
          statement="Delivery access only 05:00–12:00 at walking pace, keeping 3 m free; outside that a day permit (CHF 10).",
          value="05:00–12:00", source=Z, modelled="hard",
-         how="Motor vehicles cannot deliver before the access time (trucks and vans); cargo bikes are exempt.",
+         how="Morning access floors apply to all stops. Afternoon access and street-specific cycling permissions are not verified.",
          refs=["city.motor_access_h"]),
     dict(id="district_night_bans", category="time", title="District night-driving bans (Kreis 4 until 05:30, inner Kreis 5 until 03:00)",
          statement="Local night-driving bans in residential districts.", value="≤ 05:30", source=Z, modelled="parameter",
@@ -232,7 +232,7 @@ def vehicle_matrix(I, params: dict | None = None) -> dict:
                           else _cell("exempt", "≤ 3.5 t: may drive at night", "hard", "night_ban")),
             "sunday_ban": (_cell("applies", "No Sunday driving", "not_yet", "sunday_ban") if heavy
                            else _cell("exempt", "≤ 3.5 t", "not_yet", "sunday_ban")),
-            "city_access": (_cell("exempt", "Bikes may enter pedestrian zones / cycle lanes", "hard", "old_town_access") if bike
+            "city_access": (_cell("conditional", "Push the bike unless signage permits riding", "parameter", "old_town_access") if bike
                             else _cell("applies", f"No delivery before {_hhmm(P['city.motor_access_h'])}", "hard", "old_town_access")),
             "licence": _cell("applies", "none (light) / M + plate (heavy)" if bike else ("B (e-van up to 4.25 t)" if cls == "van35" else
                                                                                        "C" if cls == "truck18" else "CE"),

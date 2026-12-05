@@ -1,0 +1,35 @@
+CST-Datenpaket – START Hack Zürich 2026
+Version November 2026
+
+Zweck
+Kosten- und Systemdaten für den CST-Case. Alle Werte sind öffentlich oder unkritisch. Für den Hauptlauf gibt es keine Zahlen: Ihr behandelt ihn als Variable.
+
+Blätter
+1_Strasse – LKW-Kostensätze und Zuschläge für den Strassen-Benchmark
+2_Fahrzeugkosten – Vollkostensätze für Lieferwagen und LKW (Diesel und elektrisch)
+3_Hubflaechen – Flächenkosten nach Lage (Marktmieten); übrige Hubkosten sind eure Annahmen
+4_Umschlag – Umschlagkosten und -zeiten nach Umschlagsform
+"5_System – Systemspezifikationen CST (Kapazität, Takt)"
+6_Hub_und_Gebiet – euer Hub und Liefergebiet (eure Annahmen)
+7_Volumen – Volumen und Lieferprofile (eure Annahmen)
+8_Personal_Emissionen – Personalkosten Hub pro Stunde und Emissionsfaktoren
+
+Regeln
+"Alle Werte pro Europalette (EUP, 1200 × 800 mm). Ein CST-Behälter transportiert 1 EUP oder 2 Rollcontainer."
+"Kosten in CHF, exkl. MWST."
+CST-Daten und eigene Annahmen im Modell klar trennen.
+"Systemgrenze: Beide Ketten starten beim Konsolidierungshub. Strasse = direkter LKW von dort zum Kunden; Hub-Modell = Konsolidierungshub, Freight Funicular, Distributionshub, letzte Meile. Der Vorlauf ist ausgeschlossen."
+Nutzung der CST-Daten: Verwendet diese Datei nur für diesen Hack. Publiziert sie nicht (z.B. in einem öffentlichen Code-Repository) und löscht sie nach dem Event.
+
+Farbcode
+Blaue Schrift = Quelldaten · Schwarze Schrift = Formel · «Eure Annahme» = von eurem Team festzulegen und zu kennzeichnen
+
+Quellen
+Zuschläge Strasse: Stau = Durchschnitt der Carrier-Zuschläge 2025; Treibstoff = ASTAG-Treibstofftabelle 2026; Leistungszuschläge = Konditionen Swiss Post Cargo 07/2026.
+"Fahrzeugkostensätze: CST-Berechnung auf Basis des ASTAG-Kostenmodells (Selbstkostenrechnung), validiert 12/2024."
+Umschlag: einfache Vollkostenschätzung für Stückgutumschlag (Branchenspannen).
+"Hubflächen: abgeleitet aus JLL, Logistikmarkt Schweiz 2026 und IMMOBILIA 11/2026."
+Umschlag sowie Off-Hours- und Kühlzuschläge: Preisliste Citytrans GmbH 04/2025; Preisliste Fulfillment Service.
+Kosten E-Cargo-Bike und Palettenkapazitäten der Fahrzeuge werden nicht geliefert: recherchiert sie und kennzeichnet eure Annahmen.
+"Personalkosten: lohncheck.ch (Q1 2026). Emissionsfaktoren: mobitool (PSI), ewz."
+"Referenz-Hubs Neubau: CST-Grobkostenschätzungen (±25 %), anonymisiert als Land und City."

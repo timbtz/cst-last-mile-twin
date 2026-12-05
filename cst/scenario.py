@@ -132,17 +132,22 @@ def _h(hhmm: str) -> float:
     return int(h) + int(m) / 60
 
 
+def food_exemption(row) -> bool:
+    """Assumed qualifying loads in the named fresh bread and produce cases.
+    A generic retail assortment has no manifest establishing an exemption."""
+    return not row["night_ban"] and row["sector"] in ("bakery", "produce")
+
+
 def routing_instance(con: sqlite3.Connection, shippers: list[str], *, bundle: bool = True) -> tuple[routing.Place, list[routing.Stop]]:
     """Stops for the selected shippers. With bundle=True, drops at the same customer with
     overlapping windows are merged into one stop (the case's step 2: shared addresses)."""
     hub = con.execute("SELECT * FROM node WHERE id=?", (DIST_HUB,)).fetchone()
     depot = routing.Place(hub["id"], hub["label"], hub["lat"], hub["lon"])
-    q = f"""SELECT d.*, n.label AS name, n.lat, n.lon, n.attrs_json, s.temp_class, s.kg_per_rc FROM demand d JOIN node n ON n.id = d.customer_node
+    q = f"""SELECT d.*, n.label AS name, n.lat, n.lon, n.attrs_json, s.temp_class, s.kg_per_rc, s.sector, s.night_ban FROM demand d JOIN node n ON n.id = d.customer_node
             JOIN shipper s ON s.id = d.shipper_id WHERE d.shipper_id IN ({','.join('?' * len(shippers))})
             ORDER BY d.customer_node, d.window_start"""
     # City access rules (old-town zones 05:00, Kreis 4 05:30) apply to the routed vans as they do to the
-    # baseline trucks; applied to all vehicles here (conservative for cargo bikes, which are exempt).
-    access = con.execute("SELECT value FROM parameter WHERE key='city.motor_access_h'").fetchone()[0]
+    # baseline trucks; applied to all stops here as a conservative morning access proxy.
     stops: list[routing.Stop] = []
     for r in con.execute(q, shippers):
         district = json.loads(r["attrs_json"] or "{}").get("district") if "attrs_json" in r.keys() else None
@@ -154,6 +159,9 @@ def routing_instance(con: sqlite3.Connection, shippers: list[str], *, bundle: bo
             prev = stops[-1]
             tot = prev.eup + eup
             prev.kg = (prev.kg * prev.eup + kg * eup) / tot
+            if r["temp_class"] in routing.CHILLED:
+                prev.temp_class = r["temp_class"]
+            prev.night_exempt = prev.night_exempt and food_exemption(r)
             prev.eup = tot
             prev.window = (max(prev.window[0], w[0]), min(prev.window[1], w[1]))
             prev.service_min = max(prev.service_min, r["service_min"]) + 2
@@ -162,7 +170,7 @@ def routing_instance(con: sqlite3.Connection, shippers: list[str], *, bundle: bo
             continue
         stops.append(routing.Stop(f"{r['customer_node']}@{r['window_start']}", r["name"], r["lat"], r["lon"], eup=eup, kg=kg,
                                   service_min=r["service_min"], window=w, shipper=r["shipper_id"], temp_class=r["temp_class"],
-                                  district=district, customer_type=customer_type(r), parts={r["shipper_id"]: eup}))
+                                  district=district, customer_type=customer_type(r), night_exempt=food_exemption(r), parts={r["shipper_id"]: eup}))
     return depot, stops
 
 
@@ -181,7 +189,7 @@ def segments(con: sqlite3.Connection, case_id: str = "zurich") -> list[dict]:
     for r in rows:
         out.append({"shipper": r["shipper_id"], "sector": r["sector"], "window": (_h(r["window_start"]), _h(r["window_end"])),
                     "drops": r["drops"], "eup": r["eup"], "kg_per_eup": r["kg_per_rc"] * RC_PER_EUP,
-                    "service_min": r["service_min"], "night_ban": r["night_ban"], "vehicle": r["baseline_vehicle"]})
+                    "service_min": r["service_min"], "night_ban": int(not food_exemption(r)), "vehicle": r["baseline_vehicle"]})
     # Fair baseline: wholesalers ship vaccines (in cold boxes) on their regular morning pharmacy tour,
     # so V1 adds volume to P1's first wave instead of running its own vans.
     v1 = [x for x in out if x["shipper"] == "V1"]
@@ -353,7 +361,7 @@ def microhubs(I, con: sqlite3.Connection, case_id: str, cst_hub: str, hubs: list
         "total_cost_chf_day": total, "cost_per_eup": total / q if q else None, "assignment": assign,
         "baseline": {"label": f"{cst.name} only", "cost_chf_day": base.cost_chf, "cost_per_eup": base.cost_chf / q if q else None,
                      "distance_km": base.distance_km, "co2_kg": sum(r["co2_kg"] for r in base.routes), "feasible": base.feasible},
-        "note": "Feeder trips at night (free flow). Distances straight line × 1.3; speeds from the TomTom Zurich hour profile.",
+        "note": "Feeder cost uses free-flow speeds. Feeder timing and permits are unverified. Distances straight line × 1.3; speeds from the TomTom Zurich hour profile.",
     }
 
 
@@ -434,7 +442,7 @@ def compare_options(I, con: sqlite3.Connection, case_id: str, *, shippers: list[
         sid = grp[0]
         _, st = routing_instance(con, grp)
         q = sum(s.eup for s in st)
-        fleet = _road_fleet(I, road_fleet, night_ban=any(meta[x]["night_ban"] for x in grp), ready_h=ready, speeds=speeds, highway_kmh=hw)
+        fleet = _road_fleet(I, road_fleet, night_ban=any(not food_exemption(meta[x]) for x in grp), ready_h=ready, speeds=speeds, highway_kmh=hw)
         res = routing.solve(consol, st, fleet, runtime_s=runtime_s, seed=seed)
         cost = _surcharged(I, res) + c_full * q
         per_supplier.append({"shipper": "+".join(grp), "label": " + ".join(meta[x]["label"] for x in grp), "eup": q, "stops": len(st), "cost_chf_day": cost,
@@ -446,7 +454,7 @@ def compare_options(I, con: sqlite3.Connection, case_id: str, *, shippers: list[
     # B. road carrier bundling all suppliers (ban applies if any freight is not exempt)
     _, stops = routing_instance(con, ship)
     q = sum(s.eup for s in stops)
-    fleet_b = _road_fleet(I, road_fleet, night_ban=any(meta[s]["night_ban"] for s in ship), ready_h=ready, speeds=speeds, highway_kmh=hw)
+    fleet_b = _road_fleet(I, road_fleet, night_ban=any(not food_exemption(meta[s]) for s in ship), ready_h=ready, speeds=speeds, highway_kmh=hw)
     res_b = routing.solve(consol, stops, fleet_b, runtime_s=runtime_s * 1.5, seed=seed)
     b_cost = _surcharged(I, res_b) + c_full * q
 

@@ -1,5 +1,4 @@
 # CST data pack: usage restricted to the hackathon, never publish (see data/raw/cst_datapack/0_README.csv)
-/data/
 *.db
 *.sqlite
 *.pdf

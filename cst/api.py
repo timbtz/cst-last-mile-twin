@@ -37,7 +37,7 @@ DATA_TABLES = ["parameter", "vehicle_type", "surcharge", "hub_rent", "hub_refere
 
 _data_version: str = ""
 # Bump when model logic changes in a way that alters solve results, so cached runs are recomputed.
-MODEL_VERSION = "2026-12-05.3 capacity, delivered volume, objective"
+MODEL_VERSION = "2026-12-05.6 night dispatch and shipper outcomes"
 
 
 _local = threading.local()
@@ -536,6 +536,7 @@ class DesignRequest(BaseModel):
     horizon_years: float = Field(10, ge=1, le=40)
     price_discount: float = Field(0.10, ge=0, le=0.5)
     runtime_s: float = Field(3.0, ge=1, le=20)
+    shipper_premiums: dict[str, float] = Field(default_factory=dict)
     segment_overrides: dict[str, dict] | None = None
     overrides: dict[str, float] = Field(default_factory=dict)   # any model parameter, e.g. mainhaul.price_chf_eup
     carriers: list[str] | None = None                           # Transporteure (default: all archetypes)
@@ -558,7 +559,7 @@ def network_design(req: DesignRequest):
         request_data.pop("exact_depots")
     if req.objective == "profit":
         request_data.pop("objective")                      # keeps the pre-computed default's cache key
-    key = hashlib.sha256(json.dumps(["capacity-and-delivered-volume-v1", request_data, sorted(I.params.items()), _data_version], sort_keys=True,
+    key = hashlib.sha256(json.dumps(["payer-and-stop-contribution-v2", request_data, sorted(I.params.items()), _data_version], sort_keys=True,
                                     default=str).encode()).hexdigest()[:16]
     cache = RUNS / f"design_{key}.json"
     if cache.exists():
@@ -583,7 +584,7 @@ def _design_call(I, con, req: "DesignRequest") -> dict:
                         price_discount=req.price_discount, runtime_s=req.runtime_s, segment_overrides=req.segment_overrides,
                         carriers=req.carriers, customer_types=req.customer_types,
                         include_customers=req.include_customers, exclude_customers=req.exclude_customers,
-                        require_customers=req.require_customers, districts=req.districts, objective=req.objective)
+                        require_customers=req.require_customers, districts=req.districts, objective=req.objective, shipper_premiums=req.shipper_premiums)
 
 
 @app.post("/api/rebuild")

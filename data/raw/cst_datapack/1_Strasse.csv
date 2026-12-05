@@ -1,0 +1,32 @@
+Strassen-Baseline: Kostensätze und Zuschläge für die direkte LKW-Lieferung,,,,,
+"Baut euren Strassen-Benchmark aus diesen Sätzen: Kosten einer Fahrt = km × variabler Satz + Stunden × fixer Satz, plus Zuschläge.",,,,,
+"Elektro-LKW: Energieverbrauch konservativ gerechnet (18 t: 150 kWh/100 km, 40 t: 250 kWh/100 km, CHF 0.50/kWh). Praxisdaten zeigen rund 100 bzw. 120 kWh/100 km. Testet tiefere Werte in eurer Sensitivitätsanalyse.",,,,,
+"LKW-Kostensätze (eigene Flotte, exkl. MWST)",,,,,
+Fahrzeug,Nutzlast (t),Variabel (CHF/km),Fix (CHF/h),Total (CHF/h),Total (CHF/km)
+"LKW 18 t, Diesel",8.0,1.36,90.92,126.26,4.86
+"LKW 18 t, elektrisch",6.8,1.23,97.68,129.70,4.99
+"Sattelzug 40 t, Diesel",26.0,1.80,93.01,163.15,4.18
+"Sattelzug 40 t, elektrisch",24.0,1.71,101.62,168.14,4.31
+"Quelle: CST-Berechnung auf Basis des ASTAG-Kostenmodells, 2'000 Einsatzstunden und 260 Tage pro Jahr.",,,,,
+"Der Fixsatz pro Stunde enthält den Chauffeur bereits (Lohn, Ablöser, Sozialleistungen, Spesen). Nicht zusätzlich einrechnen.",,,,,
+Zuschläge im Strassentransport,,,,,
+Zuschlag,Wert,Einheit,Gilt für,Quelle / Hinweis,
+Stauzuschlag,7.28%,% der Fracht,Transportpreis Strasse,"Durchschnitt der Carrier-Zuschläge 2025. Ein zentraler Hebel, der die Strasse künftig verteuert: testet höhere Werte.",
+"Treibstoffzuschlag (Diesel, national)",8.00%,% der Fracht,Nur Dieselfahrzeuge,"ASTAG-Treibstofftabelle national 2026 (Quelle IRU): 0 % bei CHF 1.64/l, +1 % pro CHF 0.09/l; 8 % gelten von CHF 2.315 bis 2.405/l. Mittel Oktober 2026 CHF 2.40/l (Stand KW 47/2026). Gilt nicht für Elektrofahrzeuge.",
+Avisierung durch Chauffeur,5.00,CHF pro Auftrag,Zustellung,"Swiss Post Cargo, Konditionen Zusatzleistungen und Zuschläge, 07/2026",
+Terminvereinbarung durch Kundendienst,5.00,CHF pro Auftrag,Zustellung,"Swiss Post Cargo, Konditionen Zusatzleistungen und Zuschläge, 07/2026",
+Slot-Buchung,20.00,CHF pro Auftrag,Zustellung,"Swiss Post Cargo, Konditionen Zusatzleistungen und Zuschläge, 07/2026",
+Zustellung bis 08.00 Uhr,80.00,CHF pro Sendung,Zustellung,"Swiss Post Cargo, Konditionen Zusatzleistungen und Zuschläge, 07/2026",
+Zustellung bis 10.00 Uhr,50.00,CHF pro Sendung,Zustellung,"Swiss Post Cargo, Konditionen Zusatzleistungen und Zuschläge, 07/2026",
+Zustellung bis 12.00 Uhr,30.00,CHF pro Sendung,Zustellung,"Swiss Post Cargo, Konditionen Zusatzleistungen und Zuschläge, 07/2026",
+Fixtermin ±30 Min.,80.00,CHF pro Sendung,Zustellung,"Swiss Post Cargo, Konditionen Zusatzleistungen und Zuschläge, 07/2026",
+Zeitfenster 2 Stunden,50.00,CHF pro Sendung,Zustellung,"Swiss Post Cargo, Konditionen Zusatzleistungen und Zuschläge, 07/2026",
+Stockwerklieferung,20.00,CHF pro 100 kg (mind. CHF 30),Zustellung,"Swiss Post Cargo, Konditionen Zusatzleistungen und Zuschläge, 07/2026",
+Wartezeit,130.00,CHF pro Stunde,Auf- / Abladen,"Über 5 Min. pro 1'000 kg hinaus. Swiss Post Cargo, Konditionen Zusatzleistungen und Zuschläge, 07/2026",
+Palettentausch,4.00%,% der Fracht,Sendung,"8 % für neuwertige Paletten. Swiss Post Cargo, Konditionen Zusatzleistungen und Zuschläge, 07/2026",
+Gefahrgut,10.00%,% der Fracht (CHF 21–55),Sendung,"Swiss Post Cargo, Konditionen Zusatzleistungen und Zuschläge, 07/2026",
+"Off-Hours (Nacht, Wochenende)",50.00%,% des Stundenansatzes,Fahrzeug- und Personalstunden,"Citytrans GmbH, Preisliste B2B 04/2025. Relevant für Lieferungen vor 07.00 Uhr.",
+Kühlfahrzeug,20.00%,% des Fahrzeugtarifs,Kühltransport,"Citytrans GmbH, Preisliste B2B 04/2025",
+"Nicht abgedeckt: Hebebühne (bei Stückgutfahrzeugen meist Standard), Kühltransport, Innenstadtzonen – eigene Annahme treffen und kennzeichnen.",,,,,
+"Regeln: Nachtfahrverbot für schwere Güterfahrzeuge über 3,5 t (22.00–05.00 Uhr) und Sonntagsfahrverbot; regelmässige Nachtarbeit 23.00–06.00 Uhr gibt Chauffeuren 10 % Zeitzuschlag als Ruhezeit.",,,,,
+"Durchlaufzeiten: berechnet sie selbst (z.B. Fahrzeiten aus OpenRouteService plus Lade-, Entlade- und Wartezeiten).",,,,,

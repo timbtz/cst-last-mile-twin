@@ -16,6 +16,13 @@ def test_design_accounting_and_deliverables(ctx):
     b = r["best"]
     assert b["profit_day"] == pytest.approx(b["revenue_day"] - sum(b["costs_day"].values()))
     assert b["served"] + len(b["unserved"]) > 0 and b["depots"]
+    demand = r["demand"]
+    assert demand["offered_eup"] == pytest.approx(sum(s["eup_per_day"] for s in r["segments"]))
+    assert demand["offered_eup"] == pytest.approx(demand["screened_eup"] + demand["eligible_unrouted_eup"] + b["eup_per_day"])
+    served = {row["id"]: row["eup"] for row in r["ranking"]["shippers"]}
+    for seg in r["segments"]:
+        assert seg["screened_eup"] + seg["unrouted_eup"] + served[seg["id"]] == pytest.approx(seg["eup_per_day"])
+    assert sum(s["screened_eup"] for s in r["segments"]) == pytest.approx(demand["screened_eup"])
     assert set(r["deliverables"]) == {"tco", "operations", "revenue", "pilot"}
     assert r["iterations"][0]["step"] == 1 and len(r["iterations"][0]["tried"]) >= 1
 
@@ -66,11 +73,19 @@ def test_supermarket_defaults_and_access_floor(ctx):
 
 def test_ranking_splits_shared_stops_by_shipper(ctx):
     I, con = ctx
-    r = design.design(I, con, shippers=["P1", "V1"], max_depots=1, runtime_s=1.0, workers=1)
+    r = design.design(I, con, shippers=["P1", "V1"], max_depots=1, runtime_s=1.0, workers=1, shipper_premiums={"V1": 5.0})
     ids = {x["id"] for x in r["ranking"]["shippers"]}
     assert {"P1", "V1"} <= ids
     tot = sum(x["revenue"] for x in r["ranking"]["shippers"])
     assert tot == pytest.approx(r["best"]["revenue_day"], rel=1e-6)
+    fees = r["deliverables"]["revenue"]["premium_day"]
+    vaccines = next(x for x in r["ranking"]["shippers"] if x["id"] == "V1")
+    assert fees == pytest.approx(5 * vaccines["eup"])
+    prices = {s["id"]: s["today_cost_per_eup"] for s in r["segments"]}
+    assert vaccines["revenue"] == pytest.approx(vaccines["eup"] * (0.9 * prices["V1"] + 5))
+    road_day = sum(x["eup"] * prices[x["id"]] for x in r["ranking"]["shippers"])
+    assert r["deliverables"]["tco"]["road_today_per_eup"] == pytest.approx(road_day / r["best"]["eup_per_day"])
+    assert sum(x["contribution"] for x in r["ranking"]["served_stops"].values()) == pytest.approx(r["best"]["profit_day"])
 
 
 def test_customer_selection(ctx):

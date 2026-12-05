@@ -61,7 +61,7 @@ def case_dict(path: Path = ZURICH) -> dict:
         sites.append({"id": site_id, "kind": "distribution_centre", "name": dc_name, "lat": lat, "lon": lon, "confidence": "L"})
         shippers.append({
             "id": key, "label": label, "sector": "retail", "origin_site": site_id, "temp_class": "ambient",
-            "windows": [[5.0, 10.0]], "service_min": service, "night_ban": 0, "kg_per_rc": 150, "baseline_vehicle": "truck18_diesel",
+            "windows": [[5.0, 10.0]], "service_min": service, "night_ban": 1, "kg_per_rc": 150, "baseline_vehicle": "truck18_diesel",
             "customers": [{"id": p["id"], "name": p.get("name") or label, "lat": p["lat"], "lon": p["lon"],
                            "district": p.get("district"), "rc_per_drop": 2 * eup} for p in stores],
         })

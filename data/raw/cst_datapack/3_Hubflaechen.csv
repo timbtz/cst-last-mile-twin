@@ -1,0 +1,36 @@
+Flächenkosten Hub nach Lage (exkl. MWST),,,
+Gilt für Konsolidierungs- und Distributionshub. Marktmieten für Logistikflächen in der Schweiz.,,,
+,,,
+Lage,Tief (CHF pro m² und Jahr),Hoch (CHF pro m² und Jahr),Grundlage
+Peripherie,70,110,"Einfache, unbeheizte Lagerfläche (CHF 70–100) bis Medianmiete Schweiz (CHF 110, 2025)"
+Stadtrand / Agglomeration,110,150,Median Schweiz bis obere Grenze durchschnittlicher Logistikflächen (CHF 90–150)
+Innenstadt,150,260,Angebotsmieten der teuersten Märkte (Kanton Genf CHF 180–260); Zürich gehört zu den teuersten Logistikmärkten Europas
+Kühlfläche (jede Lage),200,n/a,Kühllager teilweise über CHF 200; als Minimum für Kühlzonen verwenden
+,,,
+Von CST abgeleitet aus Marktdaten von JLL (Logistikmarkt Schweiz 2026; IMMOBILIA 11/2026). Wählt einen Wert innerhalb der Spanne und begründet ihn.,,,
+,,,
+Eure eigenen Annahmen (im Modell kennzeichnen):,,,
+– Rampen und Ladeplätze,,,
+"– Fördermittel (Hubwagen, Stapler, Fördertechnik)",,,
+– Ladeinfrastruktur und Abstellplätze für die Flotte der letzten Meile,,,
+– Flächenbedarf pro umgeschlagener Palette (m²),,,
+,,,
+"Hinweis: Die Umschlagsätze im Blatt 4_Umschlag enthalten bereits Fördermittel, Energie, IT und Gebäudekosten. Verwendet dort «Vollkosten exkl. Gebäude / Miete», wenn ihr die Hubfläche hier rechnet.",,,
+,,,
+,,,
+"Referenz-Hubs Neubau (CST-Kostenschätzungen, ±25 %, exkl. Logistik, Land und MWST)",,,
+Position,Land,City,Einheit
+Investition total,"89,500,000","80,280,000",CHF
+Geschossfläche (GF),"30,281","25,940",m²
+Investition pro m² GF,"2,956","3,095",CHF pro m²
+davon Komplementärnutzung (an Dritte vermietbar),"20,450,000","35,760,000",CHF
+"Komplementärnutzung, Nutzfläche","5,890","10,300",m²
+Anteil Komplementärnutzung,23%,45%,% der Investition
+,,,
+Nutzungsdauer (Annahme),40,,Jahre
+Zinssatz (Annahme),4.0%,,% pro Jahr
+Annuitätsfaktor,0.0505,,pro Jahr
+Kapitalkosten pro m² GF und Jahr (ohne Land und Betrieb),149,156,CHF pro m² und Jahr
+,,,
+"Nicht enthalten: Land, Logistik- und Fördertechnik, Ladeinfrastruktur. Der City-Hub hat deutlich höhere Vorbereitungskosten (Spezialtiefbau).",,,
+Vergleicht die jährlichen Kapitalkosten mit den Marktmieten oben: bauen oder mieten? Komplementärflächen lassen sich vermieten (Zusatzertrag).,,,

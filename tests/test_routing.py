@@ -50,3 +50,30 @@ def test_route_endpoint_demo():
     res = TestClient(app).post("/api/route", json={"demo_stops": 6, "runtime_s": 0.3}).json()
     assert res["data_label"] == "illustrative" and res["feasible"]
     assert len(res["stops"]) == 6 and res["routes"]
+
+
+def test_small_chilled_delivery_requires_refrigerated_space(I):
+    hub, stops = _instance(n=1, eup=0.1)
+    stops[0].temp_class = "chilled_2_8"
+    stops[0].required = False
+    stops[0].prize_chf = 1_000
+    for vehicle, delivered in [("van35_bev", 0), ("van35_bev:reefer", 0.1)]:
+        plan = routing.solve(hub, stops, routing.fleet_from_inputs(I, {vehicle: 1}), runtime_s=0.2)
+        assert plan.feasible
+        assert sum(route["eup"] for route in plan.routes) == pytest.approx(delivered)
+
+
+
+@pytest.mark.parametrize("vehicle,exempt,expected", [
+    ("truck18_bev", False, False), ("truck18_diesel", False, False),
+    ("truck18_bev", True, True), ("van35_bev", False, True),
+])
+def test_pre_five_departure_requires_light_vehicle_or_qualifying_load(I, vehicle, exempt, expected):
+    hub, stops = _instance(n=1, eup=0.5)
+    stops[0].night_exempt = exempt
+    stops[0].window = (4, 4.9)
+    fleet = routing.fleet_from_inputs(I, {vehicle: 1}, shift=(4, 7))
+    result = routing.solve(hub, stops, fleet, runtime_s=0.2)
+    assert result.feasible is expected
+    if expected:
+        assert result.routes[0]["start_h"] < 5

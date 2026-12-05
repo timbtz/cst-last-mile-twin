@@ -1,0 +1,20 @@
+Personalkosten und Emissionsfaktoren,,,
+Für die Personalplanung (Betriebskonzept) und den öffentlichen Nutzen (Emissionen).,,,
+,,,
+A) Personalkosten Hub,,,
+Position,Wert,Einheit,Quelle
+"Bruttojahreslohn Lagermitarbeiter/in, Kanton Zürich (Median)","58,300","CHF pro Jahr (Vollzeit, 13 Monatslöhne)","lohncheck.ch, Daten Q1 2026"
+Arbeitgeberbeiträge Sozialversicherungen,19%,% des Bruttolohns,Wie im Fahrzeugkostenmodell (ASTAG-Basis)
+Bezahlte Arbeitsstunden pro Jahr,"1,900",Stunden pro Jahr,Planungsannahme – anpassen und angeben
+Personalkosten pro Stunde,36.51,CHF pro Stunde,Formel
+Referenz: Marktpreis Lagerpersonal,94.00,CHF pro Stunde (inkl. Marge),"Citytrans GmbH, Preisliste B2B 04/2025"
+"Nacht-, Sonntags- und Schichtarbeit: siehe Regeln und Off-Hours-Zuschlag im Blatt 1_Strasse.",,,
+,,,
+"B) Emissionsfaktoren (Lebenszyklus, kg CO2-eq pro Fahrzeug-km)",,,
+Fahrzeug / Energie,Wert,Einheit,Quelle
+"Lieferwagen < 3,5 t, Benzin/Diesel",0.380,kg CO2-eq pro km,"mobitool v3.0 (Sacchi & Bauer, PSI 2023), wie von der ZHAW verwendet"
+"LKW 3,5–7,5 t, Diesel",1.191,kg CO2-eq pro km,"mobitool v3.0 (Sacchi & Bauer, PSI 2023), wie von der ZHAW verwendet"
+"Strom, Liefermix Stadt Zürich (ewz), 2022",0.017,kg CO2-eq pro kWh,"ewz-Stromkennzeichnung 2022, wie von der ZHAW verwendet"
+,,,
+"Alle übrigen Fahrzeuge (LKW 18 t und 40 t, E-Lieferwagen und E-LKW, E-Cargo-Bikes): offizielle mobitool-Faktoren v3.1 verwenden, frei herunterladbar:",,,
+https://www.energieschweiz.ch/umweltrechner-verkehr/,,,

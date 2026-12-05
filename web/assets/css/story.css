@@ -158,3 +158,16 @@ details.context .hero__stage { position: relative; }
 @media (prefers-reduced-motion: reduce) {
   .step, .pp-bar span, .pp-stack .sbar__seg { transition: none !important; }
 }
+
+.pitch-scene > .wrap { max-width: 1060px; }
+.pitch-scene > .wrap > p:not(.kicker) { max-width: 76ch; }
+.pitch-scene .h2 { margin-bottom: 1.5rem; }
+.pitch-metrics { display: flex; flex-wrap: wrap; gap: 1.6rem 3rem; margin: 2rem 0; }
+.pitch-metrics > div { flex: 1 1 175px; border-top: 2px solid var(--accent); padding-top: .8rem; }
+.pitch-metrics dt, .pitch-paths dt { color: var(--muted); font-size: .87rem; }
+.pitch-metrics dd { margin: .5rem 0 0; font-size: clamp(1.25rem, 2.7vw, 2rem); font-weight: 600; }
+.pitch-paths { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: .65rem 1rem; }
+.pitch-paths dd { margin: 0; font-weight: 600; }
+.pitch-inspect { margin: 1rem 0; border-top: 1px solid var(--line); padding: .8rem 0; }
+.pitch-inspect > summary { cursor: pointer; font-weight: 600; }
+.pitch-inspect .section { padding-block: 2rem; }
